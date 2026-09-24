@@ -164,6 +164,7 @@
           <artifactId>maven-surefire-plugin</artifactId>
           <version>${maven-surefire-plugin.version}</version>
           <configuration>
+            <skipTests>${skip.surefire.tests}</skipTests>
             <includes>
               <include>**/*Test.java</include>
               <include>**/*Tests.java</include>

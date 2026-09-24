@@ -6,10 +6,19 @@
 # sonar_token, plugin_gotifytoken, plugin_gotifyendpoint) are configured in the
 # Gitea instance and are never stored in this file.
 #
-# Note on GUI integration tests: none exist yet. When the Swing module starts
-# shipping *IT tests that drive real components, the "Run Integration Tests"
-# step must run under a virtual framebuffer (xvfb-run) with a large enough
-# screen, mirroring the headless setup documented in BUILD.md.
+# Scope: this is a library, not a runnable application. The Gitea pipeline only
+# carries the two CI pipelines (main-branch push and pull request). The
+# application-style pipelines that exist in the java-otr-verwaltung3p .drone.yml
+# (release / hotfix / merge / dependency-update / Gitea release-asset upload)
+# are intentionally NOT present here: there is no fat jar, no Warp4j build and
+# no gitflow release tooling to drive. Re-introduce them once the library adopts
+# a release workflow (Phase 4) and the matching pom infrastructure (gitflow
+# plugin, scm, distributionManagement).
+#
+# GUI integration tests: the Swing module ships no *IT tests yet. The "Run
+# Integration Tests" step already runs under a virtual framebuffer (xvfb-run)
+# with a large enough screen, mirroring the headless setup documented in
+# BUILD.md, so future Swing *IT tests are covered without further changes.
 
 x-name: &name Run SonarQube Analysis for Main Branches
 
@@ -51,8 +60,9 @@ steps:
 
 - name: Run Integration Tests
   <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17-xvfb
   commands:
-  - mvn verify -Dskip.surefire.tests jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - xvfb-run mvn verify -Dskip.surefire.tests=true jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
 
 - name: Package Maven Artifacts
   <<: *default_build_option
@@ -153,8 +163,9 @@ steps:
 
 - name: Run Integration Tests
   <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17-xvfb
   commands:
-  - mvn verify -Dskip.surefire.tests jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - xvfb-run mvn verify -Dskip.surefire.tests=true jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
 
 - name: Package Maven Artifacts
   <<: *default_build_option
