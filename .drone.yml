@@ -1,0 +1,204 @@
+# Drone CI for jlibmpv (runs on Gitea; inert on GitHub).
+#
+# This repository is developed on Gitea and mirrored to GitHub. The build/CI
+# steps below are the Gitea-native pipeline. On GitHub the same build is driven
+# by the workflows in .github/workflows/. Secrets referenced here (sonar_host,
+# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint) are configured in the
+# Gitea instance and are never stored in this file.
+#
+# Note on GUI integration tests: none exist yet. When the Swing module starts
+# shipping *IT tests that drive real components, the "Run Integration Tests"
+# step must run under a virtual framebuffer (xvfb-run) with a large enough
+# screen, mirroring the headless setup documented in BUILD.md.
+
+x-name: &name Run SonarQube Analysis for Main Branches
+
+x-default-build-option: &default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  volumes:
+  - name: m2
+    path: /root/.m2
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+steps:
+- name: Maven Build
+  <<: *default_build_option
+  commands:
+  - mvn compile -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Unit Tests
+  <<: *default_build_option
+  commands:
+  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Integration Tests
+  <<: *default_build_option
+  commands:
+  - mvn verify -Dskip.surefire.tests jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Package Maven Artifacts
+  <<: *default_build_option
+  commands:
+  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run SonarQube Analysis
+  <<: *default_build_option
+  environment:
+    SONAR_HOST:
+      from_secret: sonar_host
+    SONAR_TOKEN:
+      from_secret: sonar_token
+  commands:
+  - >
+    mvn properties:read-project-properties sonar:sonar
+    -Dsonar.host.url=$SONAR_HOST
+    -Dsonar.login=$SONAR_TOKEN
+    -Dsonar.branch.name=${DRONE_COMMIT_BRANCH}
+    -Dsonar.qualitygate.wait=true
+
+- name: Send Notification
+  <<: *default_notification_option
+  settings:
+    gotifytitle: *name
+    gotifypriority: 5
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Scan main branches with SonarQube succeeded. Commit link: {{build.commitLink}}
+      {{else}}
+        WARNING! {{repo.name}}: Scan main branches with SonarQube failed. Build link: {{build.link}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+
+volumes:
+- name: m2
+  temp: {}
+
+trigger:
+  branch:
+  - main
+  - develop
+  event:
+  - push
+
+---
+x-name: &name Pull Request Analysis
+
+x-default-build-option: &default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  volumes:
+  - name: m2
+    path: /root/.m2
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+clone:
+  disable: true
+
+steps:
+- name: Clone Repository
+  image: drone/git
+  commands:
+  - git init
+  - git remote add origin ${DRONE_REMOTE_URL}
+  - git fetch ${FLAGS} origin +refs/heads/${DRONE_COMMIT_BRANCH}
+  - git checkout -b pr/${DRONE_COMMIT_BRANCH}
+  - git fetch origin ${DRONE_COMMIT_REF}
+  - git merge ${DRONE_COMMIT_SHA}
+
+- name: Maven Build
+  <<: *default_build_option
+  commands:
+  - mvn compile -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Unit Tests
+  <<: *default_build_option
+  commands:
+  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Integration Tests
+  <<: *default_build_option
+  commands:
+  - mvn verify -Dskip.surefire.tests jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Package Maven Artifacts
+  <<: *default_build_option
+  commands:
+  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run SonarQube Analysis
+  <<: *default_build_option
+  environment:
+    SONAR_HOST:
+      from_secret: sonar_host
+    SONAR_TOKEN:
+      from_secret: sonar_token
+  commands:
+  - >
+    mvn properties:read-project-properties sonar:sonar
+    -Dsonar.host.url=$SONAR_HOST
+    -Dsonar.login=$SONAR_TOKEN
+    -Dsonar.pullrequest.key=$DRONE_PULL_REQUEST
+    -Dsonar.pullrequest.base=$DRONE_TARGET_BRANCH
+    -Dsonar.pullrequest.branch=$DRONE_SOURCE_BRANCH
+    -Dsonar.qualitygate.wait=true
+
+- name: Send Notification
+  <<: *default_notification_option
+  settings:
+    gotifytitle: *name
+    gotifypriority: 5
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Pull request analysis {{build.pullRequest}} succeeded. Pull request link: {{build.commitLink}}
+      {{else}}
+        WARNING! {{repo.name}}: Pull request analysis {{build.pullRequest}} failed. Build link: {{build.link}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+
+volumes:
+- name: m2
+  temp: {}
+
+trigger:
+  branch:
+  - main
+  - develop
+  event:
+  - pull_request
