@@ -97,10 +97,13 @@ class EdlSegmentsTest {
   @Test
   void shouldReturnImmutableCollections() {
     var segments = edlOf("/v/a.mkv,0,10", "/v/b.mkv,20,5");
+    List<EdlSegments.Segment> segmentList = segments.segments();
+    List<Double> cutList = segments.cutPositions();
+    var sample = new EdlSegments.Segment(0, 1);
 
-    assertThatThrownBy(() -> segments.segments().add(new EdlSegments.Segment(0, 1)))
+    assertThatThrownBy(() -> segmentList.add(sample))
         .isInstanceOf(UnsupportedOperationException.class);
-    assertThatThrownBy(() -> segments.cutPositions().add(1.0))
+    assertThatThrownBy(() -> cutList.add(1.0))
         .isInstanceOf(UnsupportedOperationException.class);
   }
 }

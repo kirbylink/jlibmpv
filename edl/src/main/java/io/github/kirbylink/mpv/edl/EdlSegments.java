@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Parses an MPV EDL file and derives the preview geometry that a concatenating player (such as
@@ -17,8 +18,10 @@ import java.util.List;
  * material) lands at the <em>cumulative</em> sum of the durations that precede it. Those cumulative
  * positions are what {@link #cutPositions()} returns — they are in the same (summed) time base the
  * player reports as its duration, so they can be drawn directly on the preview timeline.</p>
+ *
+ * @param segments the played sections, in the order the preview plays them
  */
-public final class EdlSegments {
+public record EdlSegments(List<Segment> segments) {
 
   /**
    * A single played section of an EDL, referenced on the <em>original</em> media timeline.
@@ -29,15 +32,13 @@ public final class EdlSegments {
   public record Segment(double start, double duration) {
   }
 
-  private final List<Segment> segments;
-
   /**
-   * Creates an instance from an ordered list of segments.
+   * Creates an instance from an ordered list of segments, copied so the caller cannot mutate it.
    *
    * @param segments the played sections, in the order the preview plays them
    */
-  public EdlSegments(List<Segment> segments) {
-    this.segments = List.copyOf(segments);
+  public EdlSegments {
+    segments = List.copyOf(segments);
   }
 
   /**
@@ -61,40 +62,35 @@ public final class EdlSegments {
    * @return the parsed segments, in file order
    */
   public static EdlSegments fromLines(List<String> lines) {
-    var result = new ArrayList<Segment>();
-    for (var line : lines) {
-      var trimmed = line.trim();
-      if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-        continue;
-      }
-      var parts = trimmed.split(",");
-      // A section needs at least path,start,duration; fewer fields is malformed.
-      if (parts.length < 3) {
-        continue;
-      }
-      double duration;
-      double start;
-      try {
-        duration = Double.parseDouble(parts[parts.length - 1]);
-        start = Double.parseDouble(parts[parts.length - 2]);
-      } catch (NumberFormatException e) {
-        continue;
-      }
-      if (duration <= 0) {
-        continue;
-      }
-      result.add(new Segment(start, duration));
-    }
+    List<Segment> result = lines.stream()
+        .map(EdlSegments::parseLine)
+        .flatMap(Optional::stream)
+        .toList();
     return new EdlSegments(result);
   }
 
-  /**
-   * Returns the parsed sections in file order.
-   *
-   * @return an unmodifiable list of segments
-   */
-  public List<Segment> segments() {
-    return segments;
+  private static Optional<Segment> parseLine(String line) {
+    String trimmed = line.trim();
+    if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+      return Optional.empty();
+    }
+    String[] parts = trimmed.split(",");
+    // A section needs at least path,start,duration; fewer fields is malformed.
+    if (parts.length < 3) {
+      return Optional.empty();
+    }
+    double duration;
+    double start;
+    try {
+      duration = Double.parseDouble(parts[parts.length - 1]);
+      start = Double.parseDouble(parts[parts.length - 2]);
+    } catch (NumberFormatException e) {
+      return Optional.empty();
+    }
+    if (duration <= 0) {
+      return Optional.empty();
+    }
+    return Optional.of(new Segment(start, duration));
   }
 
   /**
@@ -103,7 +99,7 @@ public final class EdlSegments {
    * @return the preview duration in seconds
    */
   public double totalDuration() {
-    return segments.stream().mapToDouble(Segment::duration).sum();
+    return segments().stream().mapToDouble(Segment::duration).sum();
   }
 
   /**
@@ -114,10 +110,11 @@ public final class EdlSegments {
    * @return an unmodifiable list of cut positions in seconds, in ascending order
    */
   public List<Double> cutPositions() {
-    var positions = new ArrayList<Double>();
-    var cumulative = 0.0;
-    for (var i = 0; i < segments.size() - 1; i++) {
-      cumulative += segments.get(i).duration();
+    List<Double> positions = new ArrayList<>();
+    double cumulative = 0.0;
+    List<Segment> segs = segments();
+    for (int i = 0; i < segs.size() - 1; i++) {
+      cumulative += segs.get(i).duration();
       positions.add(cumulative);
     }
     return List.copyOf(positions);
