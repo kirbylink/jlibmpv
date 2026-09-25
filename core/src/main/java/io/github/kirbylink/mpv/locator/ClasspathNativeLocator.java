@@ -100,7 +100,7 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   private static String osKey() {
     String os = System.getProperty("os.name", "").toLowerCase();
     if (os.contains("win")) {
-      return "windows";
+      return DIR_WINDOWS;
     }
     if (os.contains("mac") || os.contains("darwin")) {
       return "macos";
@@ -110,10 +110,10 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
 
   private static String archKey() {
     String arch = System.getProperty("os.arch", "").toLowerCase();
-    if (arch.contains("aarch64") || arch.contains("arm64")) {
+    if (arch.contains(ARCH_AARCH64) || arch.contains("arm64")) {
       return "arm64";
     }
-    return "amd64";
+    return ARCH_AMD64;
   }
 
   private static String fileNameFor(String os) {
