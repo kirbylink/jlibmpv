@@ -27,6 +27,11 @@ import java.util.Optional;
  */
 public final class ClasspathNativeLocator implements MpvLibraryLocator {
 
+  private static final String ARCH_AMD64 = "amd64";
+  private static final String ARCH_X86_64 = "x86_64";
+  private static final String ARCH_AARCH64 = "aarch64";
+  private static final String DIR_WINDOWS = "windows";
+
   /**
    * Creates a locator for the native library bundled for the current OS and
    * architecture.
@@ -36,21 +41,22 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   public static ClasspathNativeLocator forCurrentPlatform() {
     String os = osKey();
     String arch = archKey();
+    String gnuArch = arch.equals(ARCH_AMD64) ? ARCH_X86_64 : ARCH_AARCH64;
     List<String> dirs = new ArrayList<>();
     switch (os) {
       case "linux" -> {
         dirs.add("linux/" + arch);
-        dirs.add("linux/" + (arch.equals("amd64") ? "x86_64" : "aarch64"));
+        dirs.add("linux/" + gnuArch);
       }
-      case "windows" -> {
-        dirs.add("windows/" + arch);
-        dirs.add("windows/" + (arch.equals("amd64") ? "x86_64" : "aarch64"));
+      case DIR_WINDOWS -> {
+        dirs.add(DIR_WINDOWS + "/" + arch);
+        dirs.add(DIR_WINDOWS + "/" + gnuArch);
       }
       default -> {
         dirs.add("macos/" + arch);
-        dirs.add("macos/" + (arch.equals("amd64") ? "x86_64" : "aarch64"));
+        dirs.add("macos/" + gnuArch);
         dirs.add("macosx/" + arch);
-        dirs.add("macosx/" + (arch.equals("amd64") ? "x86_64" : "aarch64"));
+        dirs.add("macosx/" + gnuArch);
       }
     }
     return new ClasspathNativeLocator(dirs, fileNameFor(os));
