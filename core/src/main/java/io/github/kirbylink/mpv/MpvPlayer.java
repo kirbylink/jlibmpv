@@ -5,6 +5,9 @@ import com.sun.jna.Native;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
+import io.github.kirbylink.mpv.jna.GetProcAddress;
+import io.github.kirbylink.mpv.jna.OpenGLFbo;
+import io.github.kirbylink.mpv.jna.OpenGLInitParams;
 import io.github.kirbylink.mpv.locator.ClasspathNativeLocator;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.OsDefaultLocator;
@@ -67,6 +70,15 @@ public class MpvPlayer implements AutoCloseable {
   private static final int PARAM_BLOCK_FOR_TARGET_TIME = 12;
   private static final String API_TYPE_OPENGL = "opengl";
   private static final int GL_RGBA8 = 0x8058;
+  // observed / set mpv properties
+  private static final String PROP_TIME_POS = "time-pos";
+  private static final String PROP_DURATION = "duration";
+  private static final String PROP_PAUSE = "pause";
+  // seek option values
+  private static final String SEEK_EXACT = "exact";
+  private static final String SEEK_RELATIVE = "relative";
+  // log message format for mpv's own log messages
+  private static final String LOG_MPV = "[mpv] {}";
 
   /**
    * Callback for playback position updates, delivered on the EDT.
@@ -143,53 +155,12 @@ public class MpvPlayer implements AutoCloseable {
     return thread;
   });
 
-  /**
-   * JNA callback: mpv's {@code void* (*)(void* ctx, const char* name)} used to
-   * resolve GL function pointers for the render context.
-   */
-  interface GetProcAddress extends com.sun.jna.Callback {
-    Pointer getProcAddress(Pointer ctx, String name);
-  }
-
   interface LibGl extends com.sun.jna.Library {
     Pointer glXGetProcAddressARB(String name);
   }
 
   interface LibGlWin extends com.sun.jna.Library {
     Pointer wglGetProcAddress(String name);
-  }
-
-  /**
-   * JNA Structure mirroring mpv_opengl_init_params (render_gl.h):
-   * {@code void *(*get_proc_address)(void *ctx, const char *name); void *get_proc_address_ctx;}
-   */
-  public static final class OpenGLInitParams extends com.sun.jna.Structure {
-    /** The mpv GL proc-address resolver callback. */
-    public GetProcAddress get_proc_address;
-    /** Opaque context passed to {@link #get_proc_address}. */
-    public Pointer get_proc_address_ctx;
-
-    @Override
-    protected List<String> getFieldOrder() {
-      return List.of("get_proc_address", "get_proc_address_ctx");
-    }
-  }
-
-  /** JNA Structure mirroring mpv_opengl_fbo (render_gl.h): 4 x int. */
-  public static final class OpenGLFbo extends com.sun.jna.Structure {
-    /** The framebuffer object to render into ({@code 0} = default framebuffer). */
-    public int fbo;
-    /** Framebuffer width in pixels. */
-    public int w;
-    /** Framebuffer height in pixels. */
-    public int h;
-    /** The GL internal format of the color attachment (e.g. {@code GL_RGBA8}). */
-    public int internal_format;
-
-    @Override
-    protected List<String> getFieldOrder() {
-      return List.of("fbo", "w", "h", "internal_format");
-    }
   }
 
   /**
@@ -346,7 +317,7 @@ public class MpvPlayer implements AutoCloseable {
   // NULL-terminated
   // ------------------------------------------------------------------
 
-  private Pointer packParams(int[] types, Pointer[] data) {
+  private Memory packParams(int[] types, Pointer[] data) {
     int n = types.length;
     Memory m = new Memory((long) (n + 1) * 16);
     for (int i = 0; i < n; i++) {
@@ -389,8 +360,8 @@ public class MpvPlayer implements AutoCloseable {
       if (rc != 0) {
         throw new IllegalStateException("mpv_initialize() failed: " + rc);
       }
-      mpv.mpv_observe_property(handle, 0, "time-pos", Libmpv.MPV_FORMAT_DOUBLE);
-      mpv.mpv_observe_property(handle, 0, "duration", Libmpv.MPV_FORMAT_DOUBLE);
+      mpv.mpv_observe_property(handle, 0, PROP_TIME_POS, Libmpv.MPV_FORMAT_DOUBLE);
+      mpv.mpv_observe_property(handle, 0, PROP_DURATION, Libmpv.MPV_FORMAT_DOUBLE);
       mpv.mpv_observe_property(handle, 0, "framerate", Libmpv.MPV_FORMAT_DOUBLE);
       mpv.mpv_request_log_messages(handle, "info");
     } catch (RuntimeException e) {
@@ -420,7 +391,7 @@ public class MpvPlayer implements AutoCloseable {
     mpv.mpv_set_option_string(handle, "term-status", "no");
     mpv.mpv_set_option_string(handle, "term-osd-bar", "no");
     // Start paused (ManualCut) or auto-playing (preview), decided by the caller.
-    mpv.mpv_set_option_string(handle, "pause", startPaused ? "yes" : "no");
+    mpv.mpv_set_option_string(handle, PROP_PAUSE, startPaused ? "yes" : "no");
     // Route mpv's video output to OUR render context instead of a standalone
     // video output. Without this mpv picks its own VO and opens its own
     // window. Must be set before mpv_initialize() (it is an init-time option).
@@ -614,9 +585,9 @@ public class MpvPlayer implements AutoCloseable {
     String level = msg.level != null ? msg.level.getString(0) : "?";
     String text = msg.text != null ? msg.text.getString(0) : "";
     switch (level) {
-      case "error" -> log.error("[mpv] {}", text);
-      case "warn" -> log.warn("[mpv] {}", text);
-      case "info" -> log.info("[mpv] {}", text);
+      case "error" -> log.error(LOG_MPV, text);
+      case "warn" -> log.warn(LOG_MPV, text);
+      case "info" -> log.info(LOG_MPV, text);
       default -> log.debug("[mpv/{}] {}", level, text);
     }
   }
@@ -631,13 +602,13 @@ public class MpvPlayer implements AutoCloseable {
     String name = prop.name.getString(0);
     double value = prop.data.getDouble(0);
     switch (name) {
-      case "time-pos" -> {
+      case PROP_TIME_POS -> {
         if (value >= 0) {
           cachedTime = value;
           notifyTimeListeners(value);
         }
       }
-      case "duration" -> {
+      case PROP_DURATION -> {
         if (value > 0) {
           cachedDuration = value;
           notifyDurationListeners(value);
@@ -658,23 +629,23 @@ public class MpvPlayer implements AutoCloseable {
   // ------------------------------------------------------------------
 
   public void play() {
-    command("set_property", "pause", "no");
+    command("set_property", PROP_PAUSE, "no");
   }
 
   public void pause() {
-    command("set_property", "pause", "yes");
+    command("set_property", PROP_PAUSE, "yes");
   }
 
   public void togglePlay() {
-    command("cycle", "pause");
+    command("cycle", PROP_PAUSE);
   }
 
   public void seek(double seconds) {
-    command("seek", formatNumber(seconds), "absolute", "exact");
+    command("seek", formatNumber(seconds), "absolute", SEEK_EXACT);
   }
 
   public void seekRelative(double seconds) {
-    command("seek", formatNumber(seconds), "relative", "exact");
+    command("seek", formatNumber(seconds), SEEK_RELATIVE, SEEK_EXACT);
   }
 
   public double getCurrentTime() {
@@ -683,9 +654,10 @@ public class MpvPlayer implements AutoCloseable {
     }
     synchronized (this) {
       if (handle != null) {
-        Memory v = new Memory(8);
-        if (mpv.mpv_get_property(handle, "time-pos", Libmpv.MPV_FORMAT_DOUBLE, v) == 0) {
-          cachedTime = v.getDouble(0);
+        try (Memory v = new Memory(8)) {
+          if (mpv.mpv_get_property(handle, PROP_TIME_POS, Libmpv.MPV_FORMAT_DOUBLE, v) == 0) {
+            cachedTime = v.getDouble(0);
+          }
         }
       }
     }
@@ -698,9 +670,10 @@ public class MpvPlayer implements AutoCloseable {
     }
     synchronized (this) {
       if (handle != null) {
-        Memory v = new Memory(8);
-        if (mpv.mpv_get_property(handle, "duration", Libmpv.MPV_FORMAT_DOUBLE, v) == 0) {
-          cachedDuration = v.getDouble(0);
+        try (Memory v = new Memory(8)) {
+          if (mpv.mpv_get_property(handle, PROP_DURATION, Libmpv.MPV_FORMAT_DOUBLE, v) == 0) {
+            cachedDuration = v.getDouble(0);
+          }
         }
       }
     }
@@ -743,11 +716,11 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   public void seekKeyframeForward() {
-    command("seek", formatNumber(0.1), "relative", "keyframes");
+    command("seek", formatNumber(0.1), SEEK_RELATIVE, "keyframes");
   }
 
   public void seekKeyframeBackward() {
-    command("seek", formatNumber(-0.1), "relative", "keyframes");
+    command("seek", formatNumber(-0.1), SEEK_RELATIVE, "keyframes");
   }
 
   public void seekKeyframeForward(double seconds) {
@@ -755,7 +728,7 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   public void seekKeyframeBackward(double seconds) {
-    command("seek", formatNumber(getCurrentTime() - seconds), "absolute-backward", "exact");
+    command("seek", formatNumber(getCurrentTime() - seconds), "absolute-backward", SEEK_EXACT);
   }
 
   /**
@@ -797,26 +770,26 @@ public class MpvPlayer implements AutoCloseable {
    */
   public void onGlInit() {
     requireInitialized();
-    Memory apiType = new Memory(9);
-    apiType.setString(0, API_TYPE_OPENGL);
-
     OpenGLInitParams init = new OpenGLInitParams();
     init.get_proc_address = procAddr;
     init.get_proc_address_ctx = procAddrMarker;
     init.write();
 
-    Pointer createParams = packParams(
-        new int[] {PARAM_API_TYPE, PARAM_OPENGL_INIT_PARAMS},
-        new Pointer[] {apiType, init.getPointer()});
+    try (Memory apiType = new Memory(9);
+        Memory createParams = packParams(
+            new int[] {PARAM_API_TYPE, PARAM_OPENGL_INIT_PARAMS},
+            new Pointer[] {apiType, init.getPointer()})) {
+      apiType.setString(0, API_TYPE_OPENGL);
 
-    PointerByReference res = new PointerByReference();
-    int crc = mpv.mpv_render_context_create(res, handle, createParams);
-    if (crc != 0) {
-      throw new IllegalStateException("mpv_render_context_create(opengl) failed: " + crc);
+      PointerByReference res = new PointerByReference();
+      int crc = mpv.mpv_render_context_create(res, handle, createParams);
+      if (crc != 0) {
+        throw new IllegalStateException("mpv_render_context_create(opengl) failed: " + crc);
+      }
+      renderCtx = res.getValue();
+      renderCtxReady = true;
+      log.debug("mpv OpenGL render context created");
     }
-    renderCtx = res.getValue();
-    renderCtxReady = true;
-    log.debug("mpv OpenGL render context created");
 
     String file;
     synchronized (pendingFileLock) {
@@ -845,20 +818,20 @@ public class MpvPlayer implements AutoCloseable {
     fbo.internal_format = GL_RGBA8;
     fbo.write();
 
-    Memory flipY = new Memory(4);
     // The JOGL window's default framebuffer has a top-left origin, so mpv must
     // flip the image vertically to present it right-side up.
-    flipY.setInt(0, 1);
-    Memory block = new Memory(4);
-    block.setInt(0, 1);
+    try (Memory flipY = new Memory(4);
+        Memory block = new Memory(4);
+        Memory params = packParams(
+            new int[] {PARAM_OPENGL_FBO, PARAM_FLIP_Y, PARAM_BLOCK_FOR_TARGET_TIME},
+            new Pointer[] {fbo.getPointer(), flipY, block})) {
+      flipY.setInt(0, 1);
+      block.setInt(0, 1);
 
-    Pointer params = packParams(
-        new int[] {PARAM_OPENGL_FBO, PARAM_FLIP_Y, PARAM_BLOCK_FOR_TARGET_TIME},
-        new Pointer[] {fbo.getPointer(), flipY, block});
-
-    int rc = mpv.mpv_render_context_render(renderCtx, params);
-    if (rc != 0) {
-      log.trace("mpv_render_context_render returned {}", rc);
+      int rc = mpv.mpv_render_context_render(renderCtx, params);
+      if (rc != 0) {
+        log.trace("mpv_render_context_render returned {}", rc);
+      }
     }
   }
 
