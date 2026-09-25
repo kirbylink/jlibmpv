@@ -1,5 +1,6 @@
 package io.github.kirbylink.mpv.swing;
 
+import com.jogamp.opengl.GL;
 import com.jogamp.opengl.GL2;
 import com.jogamp.opengl.GLAutoDrawable;
 import com.jogamp.opengl.GLCapabilities;
@@ -35,7 +36,7 @@ public class MpvRenderPanel extends JPanel {
 
   private static final int REDRAW_MS = 16;
 
-  private final MpvPlayer player;
+  private final transient MpvPlayer player;
   private GLCanvas canvas;
   private Timer redrawTimer;
 
@@ -67,8 +68,8 @@ public class MpvRenderPanel extends JPanel {
       @Override
       public void init(GLAutoDrawable drawable) {
         GL2 gl = drawable.getGL().getGL2();
-        log.debug("GL context: {} | {}", gl.glGetString(GL2.GL_VERSION),
-            gl.glGetString(GL2.GL_RENDERER));
+        log.debug("GL context: {} | {}", gl.glGetString(GL.GL_VERSION),
+            gl.glGetString(GL.GL_RENDERER));
         gl.glClearColor(0f, 0f, 0f, 1f);
         player.onGlInit();
       }

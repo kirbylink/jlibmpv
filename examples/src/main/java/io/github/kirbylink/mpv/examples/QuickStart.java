@@ -8,6 +8,7 @@ import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import java.util.List;
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,7 +40,7 @@ public final class QuickStart {
    */
   public static void main(String[] args) {
     if (args.length < 1) {
-      System.err.println("usage: QuickStart <media-file>");
+      log.error("usage: QuickStart <media-file>");
       System.exit(2);
       return;
     }
@@ -60,7 +61,7 @@ public final class QuickStart {
     panel.start();
 
     JFrame frame = new JFrame("jlibmpv quick start");
-    frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+    frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
     frame.add(panel);
     frame.setSize(960, 540);
     frame.setLocationRelativeTo(null);
