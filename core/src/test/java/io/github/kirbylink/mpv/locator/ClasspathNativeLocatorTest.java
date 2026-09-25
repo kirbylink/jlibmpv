@@ -46,4 +46,16 @@ class ClasspathNativeLocatorTest {
 
     assertThat(locator.locate()).isPresent();
   }
+
+  @Test
+  void shouldExtractIntoPrivateUserDir_whenResourceIsOnClasspath() {
+    var locator = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+
+    String located = locator.locate().orElseThrow();
+
+    var privateDir =
+        Path.of(System.getProperty("user.home"), ".jlibmpv", "natives");
+    assertThat(Path.of(located).toAbsolutePath()
+        .startsWith(privateDir.toAbsolutePath())).isTrue();
+  }
 }

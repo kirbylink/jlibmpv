@@ -7,9 +7,12 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Locates {@code libmpv} bundled on the classpath, JOGL-style.
@@ -21,9 +24,15 @@ import java.util.Optional;
  * a temporary file (shared libraries cannot be {@code dlopen}ed directly from a
  * jar) and points the loader at that file.</p>
  *
- * <p>Extracted files are registered for deletion on JVM shutdown. When no
- * bundled resource is present on the classpath, this locator reports an empty
- * result so the next locator in the chain is consulted.</p>
+ * <p>Extraction happens inside a private per-user directory
+ * ({@code ~/.jlibmpv/natives}) rather than the public system temp
+ * directory, so that no other local user can observe or tamper with the
+ * shared library before it is loaded. On POSIX systems the directory is
+ * created with owner-only permissions. Extracted files are registered for
+ * deletion on JVM shutdown.</p>
+ *
+ * <p>When no bundled resource is present on the classpath, this locator
+ * reports an empty result so the next locator in the chain is consulted.</p>
  */
 public final class ClasspathNativeLocator implements MpvLibraryLocator {
 
@@ -85,7 +94,7 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
         continue;
       }
       try (InputStream in = resource.openStream()) {
-        Path temp = Files.createTempFile("jlibmpv", "-" + fileName);
+        Path temp = Files.createTempFile(extractionDir(), "jlibmpv", "-" + fileName);
         temp.toFile().deleteOnExit();
         Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
         return Optional.of(temp.toString());
@@ -95,6 +104,33 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
       }
     }
     return Optional.empty();
+  }
+
+  /**
+   * Returns the private per-user directory the bundled native library is
+   * extracted into, creating it (owner-only on POSIX) if necessary.
+   *
+   * @return the extraction directory
+   * @throws UncheckedIOException if the directory cannot be created
+   */
+  private static Path extractionDir() {
+    Path dir = Path.of(System.getProperty("user.home"), ".jlibmpv", "natives");
+    try {
+      Files.createDirectories(dir);
+      applyOwnerOnlyPermissions(dir);
+      return dir;
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to create native extraction dir: " + dir, e);
+    }
+  }
+
+  private static void applyOwnerOnlyPermissions(Path dir) throws IOException {
+    try {
+      Set<PosixFilePermission> perms = PosixFilePermissions.fromString("rwx------");
+      Files.setPosixFilePermissions(dir, perms);
+    } catch (UnsupportedOperationException ignored) {
+      // non-POSIX filesystem: user.home is already private to this user
+    }
   }
 
   private static String osKey() {
