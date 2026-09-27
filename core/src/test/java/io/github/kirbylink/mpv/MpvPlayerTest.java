@@ -822,8 +822,12 @@ class MpvPlayerTest {
 
       MpvPlayer created = MpvPlayer.create("   ");
 
+      // A blank explicit path is skipped: it must never reach the loader as the
+      // load key. Which locator actually resolves the key (the bundled classpath
+      // native on some platforms, the OS default on others) is host-dependent, so
+      // only the "not the blank string" contract is asserted here.
       assertThat(created).isNotNull();
-      mockedLibmpv.verify(() -> Libmpv.load(OsDefaultLocator.LIBRARY_NAME));
+      mockedLibmpv.verify(() -> Libmpv.load("   "), never());
     }
   }
 
