@@ -1,0 +1,100 @@
+package io.github.kirbylink.mpv;
+
+import com.sun.jna.Native;
+import com.sun.jna.NativeLibrary;
+import com.sun.jna.Pointer;
+import java.util.function.Function;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Resolves OpenGL entry points (proc addresses) for the libmpv render
+ * context.
+ *
+ * <p>The platform resolver ({@code glXGetProcAddressARB} on X11/Linux,
+ * {@code wglGetProcAddress} on Windows) is preferred; entry points it reports
+ * as missing, as well as the macOS case where no dedicated resolver exists,
+ * fall back to a plain symbol lookup in the platform GL library. A symbol
+ * that resolves nowhere yields {@code null}, which mpv treats as
+ * "feature not available".</p>
+ */
+@Slf4j
+public final class GlProcResolver {
+
+  /**
+   * Platform abstraction over the GL proc-address functions so both
+   * implementations can be passed to the same fallback logic.
+   */
+  public interface ProcLookup extends Function<String, Pointer> {
+  }
+
+  /** X11/Linux: {@code glXGetProcAddressARB} from libGL. */
+  interface LibGl extends com.sun.jna.Library {
+    Pointer glXGetProcAddressARB(String name);
+  }
+
+  /** Windows: {@code wglGetProcAddress} from opengl32. */
+  interface LibGlWin extends com.sun.jna.Library {
+    Pointer wglGetProcAddress(String name);
+  }
+
+  private final ProcLookup lookup;
+  private final String glLibrary;
+
+  /**
+   * Creates a resolver for the given proc lookup and fallback GL library
+   * name.
+   *
+   * @param lookup the platform proc-address lookup (resolved entry points win)
+   * @param glLibrary the GL shared library used for the plain symbol fallback
+   */
+  public GlProcResolver(ProcLookup lookup, String glLibrary) {
+    this.lookup = lookup;
+    this.glLibrary = glLibrary;
+  }
+
+  /**
+   * Creates the resolver for the current platform.
+   *
+   * @return the platform resolver
+   */
+  public static GlProcResolver forCurrentPlatform() {
+    String os = System.getProperty("os.name", "").toLowerCase();
+    try {
+      if (os.contains("win")) {
+        LibGlWin libGlWin = Native.load("opengl32", LibGlWin.class);
+        return new GlProcResolver(libGlWin::wglGetProcAddress, "opengl32");
+      }
+      if (os.contains("mac")) {
+        // Cocoa: no dedicated resolver; the plain symbol lookup is the resolver.
+        return new GlProcResolver(name -> null, "GL");
+      }
+      LibGl libGl = Native.load("GL", LibGl.class);
+      return new GlProcResolver(libGl::glXGetProcAddressARB, "GL");
+    } catch (Throwable t) {
+      log.warn("Failed to load GL proc resolver: {}", t);
+      return new GlProcResolver(name -> null,
+          os.contains("win") ? "opengl32" : "GL");
+    }
+  }
+
+  /**
+   * Resolves the given OpenGL symbol to a proc address.
+   *
+   * @param name the OpenGL entry point name (e.g. {@code glViewport})
+   * @return the proc address, or {@code null} if the symbol could not be resolved
+   */
+  public Pointer resolve(String name) {
+    Pointer p = lookup.apply(name);
+    if (p != null) {
+      return p;
+    }
+    // JNA throws UnsatisfiedLinkError (an Error, not an Exception) when the
+    // symbol is absent, so catch Throwable to treat a missing entry point as
+    // "unresolved" rather than letting it escape into mpv's callback.
+    try {
+      return NativeLibrary.getInstance(glLibrary).getFunction(name);
+    } catch (Throwable t) {
+      return null;
+    }
+  }
+}

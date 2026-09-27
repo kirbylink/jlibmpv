@@ -48,8 +48,18 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
    * @return a locator that resolves the classpath resource matching this platform
    */
   public static ClasspathNativeLocator forCurrentPlatform() {
-    String os = osKey();
-    String arch = archKey();
+    return forPlatform(osKey(), archKey());
+  }
+
+  /**
+   * Creates a locator for the given platform, decoupled from the host
+   * properties. Test seam for {@link #forCurrentPlatform()}.
+   *
+   * @param os the normalized OS key as returned by {@link #osKey()}
+   * @param arch the normalized architecture key as returned by {@link #archKey()}
+   * @return a locator that resolves the classpath resource for that platform
+   */
+  public static ClasspathNativeLocator forPlatform(String os, String arch) {
     String gnuArch = arch.equals(ARCH_AMD64) ? ARCH_X86_64 : ARCH_AARCH64;
     List<String> dirs = new ArrayList<>();
     switch (os) {
@@ -133,7 +143,13 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
     }
   }
 
-  private static String osKey() {
+  /**
+   * Maps the {@code os.name} system property to the normalized OS key.
+   * Package-private test seam for {@link #forCurrentPlatform()}.
+   *
+   * @return "windows", "macos" or "linux"
+   */
+  static String osKey() {
     String os = System.getProperty("os.name", "").toLowerCase();
     if (os.contains("win")) {
       return DIR_WINDOWS;
@@ -144,7 +160,13 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
     return "linux";
   }
 
-  private static String archKey() {
+  /**
+   * Maps the {@code os.arch} system property to the normalized architecture
+   * key. Package-private test seam for {@link #forCurrentPlatform()}.
+   *
+   * @return "arm64" or "amd64"
+   */
+  static String archKey() {
     String arch = System.getProperty("os.arch", "").toLowerCase();
     if (arch.contains(ARCH_AARCH64) || arch.contains("arm64")) {
       return "arm64";

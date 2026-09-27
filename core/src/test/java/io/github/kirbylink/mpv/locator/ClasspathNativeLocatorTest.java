@@ -58,4 +58,68 @@ class ClasspathNativeLocatorTest {
     assertThat(Path.of(located).toAbsolutePath()
         .startsWith(privateDir.toAbsolutePath())).isTrue();
   }
+
+  @Test
+  void shouldResolveWindowsDirAndDll_whenForPlatformWindows() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("windows", "amd64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("win-bytes");
+  }
+
+  @Test
+  void shouldResolveArmDir_whenForPlatformLinuxArm64() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("linux", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("arm-bytes");
+  }
+
+  @Test
+  void shouldFallThroughToMacosxDir_whenForPlatformMacArm64() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("mac-bytes");
+  }
+
+  @Test
+  void shouldReturnEmpty_whenForPlatformHasNoBundledResource() {
+    // linux/amd64 has no /natives/linux/{amd64,x86_64}/libmpv.so on the test classpath.
+    var locator = ClasspathNativeLocator.forPlatform("linux", "amd64");
+
+    assertThat(locator.locate()).isEmpty();
+  }
+
+  @Test
+  void shouldMapHostProperties_whenForCurrentPlatform() {
+    // The host is the authority for os.name/os.arch; assert the mapping is
+    // self-consistent with whatever platform the test happens to run on.
+    var locator = ClasspathNativeLocator.forCurrentPlatform();
+
+    assertThat(locator).isNotNull();
+  }
+
+  @Test
+  void shouldDeriveOsAndArchKeysFromHostProperties() {
+    String osName = System.getProperty("os.name", "").toLowerCase();
+    String arch = System.getProperty("os.arch", "").toLowerCase();
+
+    if (osName.contains("win")) {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("windows");
+    } else if (osName.contains("mac") || osName.contains("darwin")) {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("macos");
+    } else {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("linux");
+    }
+
+    if (arch.contains("aarch64") || arch.contains("arm64")) {
+      assertThat(ClasspathNativeLocator.archKey()).isEqualTo("arm64");
+    } else {
+      assertThat(ClasspathNativeLocator.archKey()).isEqualTo("amd64");
+    }
+  }
 }

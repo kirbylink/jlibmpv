@@ -1,8 +1,6 @@
 package io.github.kirbylink.mpv;
 
 import com.sun.jna.Memory;
-import com.sun.jna.Native;
-import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 import io.github.kirbylink.mpv.jna.GetProcAddress;
@@ -121,7 +119,7 @@ public class MpvPlayer implements AutoCloseable {
   private final List<DurationListener> durationListeners = new CopyOnWriteArrayList<>();
   private final List<FramerateListener> framerateListeners = new CopyOnWriteArrayList<>();
 
-  private final Object glResolver;
+  private final GlProcResolver glResolver;
   // Strong reference: keeps the native callback alive for the player's lifetime.
   private final GetProcAddress procAddr;
   private final Memory procAddrMarker = new Memory(1);
@@ -155,23 +153,27 @@ public class MpvPlayer implements AutoCloseable {
     return thread;
   });
 
-  interface LibGl extends com.sun.jna.Library {
-    Pointer glXGetProcAddressARB(String name);
-  }
-
-  interface LibGlWin extends com.sun.jna.Library {
-    Pointer wglGetProcAddress(String name);
-  }
-
   /**
-   * Creates a player backed by the given libmpv binding.
+   * Creates a player backed by the given libmpv binding, resolving OpenGL
+   * entry points on the current platform.
    *
    * @param mpv the loaded libmpv binding
    */
   public MpvPlayer(Libmpv mpv) {
+    this(mpv, GlProcResolver.forCurrentPlatform());
+  }
+
+  /**
+   * Creates a player with an explicit GL proc resolver. Package-private test
+   * seam for {@link #MpvPlayer(Libmpv)}.
+   *
+   * @param mpv the loaded libmpv binding
+   * @param glResolver the OpenGL entry point resolver
+   */
+  MpvPlayer(Libmpv mpv, GlProcResolver glResolver) {
     this.mpv = mpv;
-    this.glResolver = createGlResolver();
-    this.procAddr = (ctx, name) -> resolveProc(name);
+    this.glResolver = glResolver;
+    this.procAddr = (ctx, name) -> glResolver.resolve(name);
   }
 
   /**
@@ -254,62 +256,6 @@ public class MpvPlayer implements AutoCloseable {
     }
     throw new IllegalArgumentException(
         "No libmpv load key found: none of " + locators.size() + " locator(s) resolved");
-  }
-
-  // ------------------------------------------------------------------
-  // GL proc-address resolution
-  // ------------------------------------------------------------------
-
-  /**
-   * Loads the platform GL proc-address function. X11/Linux uses
-   * {@code glXGetProcAddressARB} from libGL, Windows uses
-   * {@code wglGetProcAddress} from opengl32. On other platforms (e.g.
-   * macOS/Cocoa) null is returned and {@link #resolveProc(String)} falls back
-   * to a plain symbol lookup.
-   *
-   * @return the platform resolver, or null
-   */
-  private static Object createGlResolver() {
-    String os = System.getProperty("os.name", "").toLowerCase();
-    try {
-      if (os.contains("win")) {
-        return Native.load("opengl32", LibGlWin.class);
-      }
-      if (os.contains("mac")) {
-        return null;
-      }
-      return Native.load("GL", LibGl.class);
-    } catch (Throwable t) {
-      log.warn("Failed to load GL proc resolver: {}", t);
-      return null;
-    }
-  }
-
-  private Pointer resolveProc(String name) {
-    if (glResolver instanceof LibGl libGl) {
-      Pointer p = libGl.glXGetProcAddressARB(name);
-      if (p != null) {
-        return p;
-      }
-    } else if (glResolver instanceof LibGlWin libGlWin) {
-      Pointer p = libGlWin.wglGetProcAddress(name);
-      if (p != null) {
-        return p;
-      }
-    }
-    // Fallback: plain symbol lookup in the platform GL lib. Covers core entry
-    // points that the platform resolver returns NULL for, and the macOS case
-    // where no dedicated resolver was loaded.
-    String lib = System.getProperty("os.name", "").toLowerCase().contains("win")
-        ? "opengl32" : "GL";
-    // JNA throws UnsatisfiedLinkError (an Error, not an Exception) when the
-    // symbol is absent, so catch Throwable to treat a missing entry point as
-    // "unresolved" rather than letting it escape into mpv's callback.
-    try {
-      return NativeLibrary.getInstance(lib).getFunction(name);
-    } catch (Throwable t) {
-      return null;
-    }
   }
 
   // ------------------------------------------------------------------
@@ -547,6 +493,19 @@ public class MpvPlayer implements AutoCloseable {
   // event loop (dedicated thread; mpv_wait_event must not run on the GL thread)
   // ------------------------------------------------------------------
 
+  /**
+   * Checks whether a JNA pointer field is a NULL native pointer. A {@code null}
+   * Java field is a missing value, but a present field holding the address 0 is
+   * a NULL native pointer: reading a C string through it dereferences address 0
+   * and crashes the JVM, so it must be treated as "no value" and skipped.
+   *
+   * @param ptr the JNA pointer read from an event structure, or null
+   * @return true if the pointer is absent or points at the NULL address
+   */
+  private static boolean isNullPtr(Pointer ptr) {
+    return ptr == null || Pointer.nativeValue(ptr) == 0L;
+  }
+
   private void eventLoop() {
     while (running.get()) {
       Pointer evPtr = mpv.mpv_wait_event(handle, EVENT_TIMEOUT_SECONDS);
@@ -582,8 +541,8 @@ public class MpvPlayer implements AutoCloseable {
     Libmpv.mpv_event_log_message msg =
         com.sun.jna.Structure.newInstance(Libmpv.mpv_event_log_message.class, ev.data);
     msg.read();
-    String level = msg.level != null ? msg.level.getString(0) : "?";
-    String text = msg.text != null ? msg.text.getString(0) : "";
+    String level = isNullPtr(msg.level) ? "?" : msg.level.getString(0);
+    String text = isNullPtr(msg.text) ? "" : msg.text.getString(0);
     switch (level) {
       case "error" -> log.error(LOG_MPV, text);
       case "warn" -> log.warn(LOG_MPV, text);
@@ -596,7 +555,7 @@ public class MpvPlayer implements AutoCloseable {
     Libmpv.mpv_event_property prop =
         com.sun.jna.Structure.newInstance(Libmpv.mpv_event_property.class, ev.data);
     prop.read();
-    if (prop.name == null || prop.format != Libmpv.MPV_FORMAT_DOUBLE) {
+    if (isNullPtr(prop.name) || isNullPtr(prop.data) || prop.format != Libmpv.MPV_FORMAT_DOUBLE) {
       return;
     }
     String name = prop.name.getString(0);
@@ -861,5 +820,48 @@ public class MpvPlayer implements AutoCloseable {
    */
   public boolean isRenderCtxReady() {
     return renderCtxReady;
+  }
+
+  // ------------------------------------------------------------------
+  // package-private test seams
+  // ------------------------------------------------------------------
+
+  /**
+   * Returns the cached playback position set by the event loop, or {@code -1}
+   * until the first {@code time-pos} change.
+   *
+   * @return the cached position in seconds
+   */
+  double getCachedTime() {
+    return cachedTime;
+  }
+
+  /**
+   * Returns the cached media duration set by the event loop, or {@code -1}
+   * until the first positive {@code duration} change.
+   *
+   * @return the cached duration in seconds
+   */
+  double getCachedDuration() {
+    return cachedDuration;
+  }
+
+  /**
+   * Returns the cached video framerate set by the event loop, or {@code -1}
+   * until the first positive {@code framerate} change.
+   *
+   * @return the cached framerate
+   */
+  double getCachedFramerate() {
+    return cachedFramerate;
+  }
+
+  /**
+   * Returns whether the event loop is currently running.
+   *
+   * @return true until {@link #close()} or a SHUTDOWN event stops the loop
+   */
+  boolean isRunning() {
+    return running.get();
   }
 }
