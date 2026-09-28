@@ -48,8 +48,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
  * <p>All stubbing happens before {@link MpvPlayer#initialize()} starts the
  * event thread, because the event thread calls {@code mpv_wait_event} on the
  * mock continuously and stubbing concurrently with it is racy. Behaviour that
- * must vary per test (property values, render context creation result) is
- * therefore routed through mutable state read inside the answers.</p>
+ * must vary per test (property values, render context creation result, render
+ * results) is therefore routed through mutable state read inside the
+ * answers.</p>
  */
 @ExtendWith(MockitoExtension.class)
 class MpvPlayerTest {
@@ -59,6 +60,7 @@ class MpvPlayerTest {
 
   private final Map<String, Double> propertyValues = new ConcurrentHashMap<>();
   private final AtomicInteger renderContextCreateResult = new AtomicInteger(0);
+  private final AtomicInteger renderResult = new AtomicInteger(0);
   private final Map<String, Integer> commandResults = new ConcurrentHashMap<>();
   // Events the mocked event loop hands out, in enqueue order.
   private final ConcurrentLinkedQueue<Pointer> eventQueue = new ConcurrentLinkedQueue<>();
@@ -100,6 +102,8 @@ class MpvPlayerTest {
           }
           return rc;
         });
+    lenient().when(mpv.mpv_render_context_render(any(), any()))
+        .thenAnswer(invocation -> renderResult.get());
     lenient().when(mpv.mpv_get_property(any(), any(), anyInt(), any()))
         .thenAnswer(invocation -> {
           String name = invocation.getArgument(1);
@@ -751,7 +755,7 @@ class MpvPlayerTest {
   void shouldLogWarning_whenGlRenderReturnsNonZero() {
     player.initialize();
     player.onGlInit();
-    when(mpv.mpv_render_context_render(eq(renderCtx), any())).thenReturn(-1);
+    renderResult.set(-1);
 
     player.onGlDisplay(640, 480);
 
