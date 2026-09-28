@@ -43,6 +43,7 @@
     <mockito-junit-jupiter.version>5.23.0</mockito-junit-jupiter.version>
     <assertj-core.version>3.27.7</assertj-core.version>
     <assertj-swing.version>3.17.1</assertj-swing.version>
+    <awaitility.version>4.3.0</awaitility.version>
 
     <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
     <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
@@ -185,6 +186,12 @@
         <groupId>org.assertj</groupId>
         <artifactId>assertj-swing</artifactId>
         <version>${assertj-swing.version}</version>
+        <scope>test</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.awaitility</groupId>
+        <artifactId>awaitility</artifactId>
+        <version>${awaitility.version}</version>
         <scope>test</scope>
       </dependency>
     </dependencies>

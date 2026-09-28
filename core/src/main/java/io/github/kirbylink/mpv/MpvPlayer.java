@@ -119,7 +119,6 @@ public class MpvPlayer implements AutoCloseable {
   private final List<DurationListener> durationListeners = new CopyOnWriteArrayList<>();
   private final List<FramerateListener> framerateListeners = new CopyOnWriteArrayList<>();
 
-  private final GlProcResolver glResolver;
   // Strong reference: keeps the native callback alive for the player's lifetime.
   private final GetProcAddress procAddr;
   private final Memory procAddrMarker = new Memory(1);
@@ -172,7 +171,6 @@ public class MpvPlayer implements AutoCloseable {
    */
   MpvPlayer(Libmpv mpv, GlProcResolver glResolver) {
     this.mpv = mpv;
-    this.glResolver = glResolver;
     this.procAddr = (ctx, name) -> glResolver.resolve(name);
   }
 

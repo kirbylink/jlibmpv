@@ -176,7 +176,7 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
 
   private static String fileNameFor(String os) {
     return switch (os) {
-      case "windows" -> "libmpv-2.dll";
+      case DIR_WINDOWS -> "libmpv-2.dll";
       case "macos" -> "libmpv.dylib";
       default -> "libmpv.so";
     };

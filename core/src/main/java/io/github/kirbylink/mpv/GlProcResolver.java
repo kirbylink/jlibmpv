@@ -20,6 +20,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public final class GlProcResolver {
 
+  /** Windows GL shared library (opengl32.dll). */
+  private static final String LIB_OPENGL32 = "opengl32";
+
   /**
    * Platform abstraction over the GL proc-address functions so both
    * implementations can be passed to the same fallback logic.
@@ -61,8 +64,8 @@ public final class GlProcResolver {
     String os = System.getProperty("os.name", "").toLowerCase();
     try {
       if (os.contains("win")) {
-        LibGlWin libGlWin = Native.load("opengl32", LibGlWin.class);
-        return new GlProcResolver(libGlWin::wglGetProcAddress, "opengl32");
+        LibGlWin libGlWin = Native.load(LIB_OPENGL32, LibGlWin.class);
+        return new GlProcResolver(libGlWin::wglGetProcAddress, LIB_OPENGL32);
       }
       if (os.contains("mac")) {
         // Cocoa: no dedicated resolver; the plain symbol lookup is the resolver.
@@ -73,7 +76,7 @@ public final class GlProcResolver {
     } catch (Throwable t) {
       log.warn("Failed to load GL proc resolver: {}", t);
       return new GlProcResolver(name -> null,
-          os.contains("win") ? "opengl32" : "GL");
+          os.contains("win") ? LIB_OPENGL32 : "GL");
     }
   }
 
