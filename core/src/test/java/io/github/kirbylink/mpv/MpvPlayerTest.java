@@ -2,6 +2,7 @@ package io.github.kirbylink.mpv;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -30,10 +31,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +55,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class MpvPlayerTest {
 
+  /** Event id the handler ignores, used as a barrier: when it is consumed, everything queued before it has been processed. */
+  private static final int SENTINEL_EVENT_ID = 0xDEADBEEF;
+
   @Mock
   private Libmpv mpv;
 
@@ -63,7 +66,7 @@ class MpvPlayerTest {
   private final AtomicInteger renderResult = new AtomicInteger(0);
   private final Map<String, Integer> commandResults = new ConcurrentHashMap<>();
   // Events the mocked event loop hands out, in enqueue order.
-  private final ConcurrentLinkedQueue<Pointer> eventQueue = new ConcurrentLinkedQueue<>();
+  private final LinkedBlockingQueue<Pointer> eventQueue = new LinkedBlockingQueue<>();
   // Strong references to every native block fed to the mocked event loop. The
   // queue only keeps the outer mpv_event alive; the nested name/data blocks are
   // reachable only as raw native pointer values, so without these references the
@@ -88,11 +91,14 @@ class MpvPlayerTest {
     // little to keep the event loop from hammering the mock. Enqueued event
     // pointers are delivered in order.
     lenient().when(mpv.mpv_wait_event(any(), anyDouble())).thenAnswer(invocation -> {
-      Pointer ev = eventQueue.poll();
-      if (ev == null) {
-        Thread.sleep(10);
+      try {
+        // Blocks until an event is offered, so the loop never spins; the short
+        // timeout bounds how long the loop waits after close() flagged it done.
+        return eventQueue.poll(50, TimeUnit.MILLISECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return null;
       }
-      return ev;
     });
     lenient().when(mpv.mpv_render_context_create(any(PointerByReference.class), any(), any()))
         .thenAnswer(invocation -> {
@@ -365,7 +371,8 @@ class MpvPlayerTest {
     offerPropertyChange("time-pos", 1.0);
     offerPropertyChange("duration", 2.0);
     offerPropertyChange("framerate", 25.0);
-    await(() -> player.getCachedFramerate() == 25.0);
+    await().until(() -> player.getCachedFramerate() == 25.0);
+    assertThat(player.getCachedFramerate()).isEqualTo(25.0);
   }
 
   // ------------------------------------------------------------------
@@ -539,7 +546,7 @@ class MpvPlayerTest {
     player.initialize();
     offerPropertyChange("framerate", 50.0);
 
-    await(() -> player.getCachedFramerate() == 50.0);
+    await().until(() -> player.getCachedFramerate() == 50.0);
     assertThat(player.framesToSeconds(50)).isEqualTo(1.0);
   }
 
@@ -623,7 +630,8 @@ class MpvPlayerTest {
     player.initialize();
     offerEvent(newEvent(Libmpv.MPV_EVENT_SHUTDOWN, null));
 
-    await(() -> !player.isRunning());
+    await().until(() -> !player.isRunning());
+    assertThat(player.isRunning()).isFalse();
   }
 
   @Test
@@ -631,7 +639,7 @@ class MpvPlayerTest {
     player.initialize();
     offerPropertyChange("time-pos", 12.5);
 
-    await(() -> player.getCachedTime() == 12.5);
+    await().until(() -> player.getCachedTime() == 12.5);
     assertThat(player.getCurrentTime()).isEqualTo(12.5);
   }
 
@@ -640,17 +648,17 @@ class MpvPlayerTest {
     player.initialize();
     offerPropertyChange("duration", 90.25);
 
-    await(() -> player.getCachedDuration() == 90.25);
+    await().until(() -> player.getCachedDuration() == 90.25);
     assertThat(player.getDuration()).isEqualTo(90.25);
   }
 
   @Test
-  void shouldIgnoreNegativePropertyValues_whenPropertyChangeIsReceived() throws Exception {
+  void shouldIgnoreNegativePropertyValues_whenPropertyChangeIsReceived() {
     player.initialize();
     offerPropertyChange("time-pos", -1.0);
     offerPropertyChange("duration", 0.0);
     offerPropertyChange("framerate", -2.0);
-    Thread.sleep(50);
+    offerSentinelAndWait();
 
     assertThat(player.getCachedTime()).isEqualTo(-1.0);
     assertThat(player.getCachedDuration()).isEqualTo(-1.0);
@@ -658,16 +666,16 @@ class MpvPlayerTest {
   }
 
   @Test
-  void shouldIgnoreUnknownProperties_whenPropertyChangeIsReceived() throws Exception {
+  void shouldIgnoreUnknownProperties_whenPropertyChangeIsReceived() {
     player.initialize();
     offerPropertyChange("idle-active", 1.0);
-    Thread.sleep(50);
+    offerSentinelAndWait();
 
     assertThat(player.getCachedTime()).isEqualTo(-1.0);
   }
 
   @Test
-  void shouldIgnoreNonDoublePropertyChanges() throws Exception {
+  void shouldIgnoreNonDoublePropertyChanges() {
     player.initialize();
     Memory name = new Memory(16);
     name.setString(0, "time-pos");
@@ -677,7 +685,7 @@ class MpvPlayerTest {
     propData.setInt(8, Libmpv.MPV_FORMAT_INT64);
     propData.setPointer(16, Pointer.NULL);
     offerEvent(newEvent(Libmpv.MPV_EVENT_PROPERTY_CHANGE, propData));
-    Thread.sleep(50);
+    offerSentinelAndWait();
 
     assertThat(player.getCachedTime()).isEqualTo(-1.0);
   }
@@ -691,7 +699,8 @@ class MpvPlayerTest {
 
     // The loop must still process the tail after the unknown event.
     offerPropertyChange("time-pos", 7.0);
-    await(() -> player.getCachedTime() == 7.0);
+    await().until(() -> player.getCachedTime() == 7.0);
+    assertThat(player.getCachedTime()).isEqualTo(7.0);
   }
 
   @Test
@@ -703,7 +712,8 @@ class MpvPlayerTest {
     offerLogMessage("v", "verbose stuff");
     offerPropertyChange("time-pos", 1.0);
 
-    await(() -> player.getCachedTime() == 1.0);
+    await().until(() -> player.getCachedTime() == 1.0);
+    assertThat(player.getCachedTime()).isEqualTo(1.0);
   }
 
   @Test
@@ -715,7 +725,8 @@ class MpvPlayerTest {
     offerEvent(newEvent(Libmpv.MPV_EVENT_LOG_MESSAGE, msgData));
     offerPropertyChange("time-pos", 1.0);
 
-    await(() -> player.getCachedTime() == 1.0);
+    await().until(() -> player.getCachedTime() == 1.0);
+    assertThat(player.getCachedTime()).isEqualTo(1.0);
   }
 
   @Test
@@ -730,7 +741,8 @@ class MpvPlayerTest {
     offerEvent(newEvent(Libmpv.MPV_EVENT_PROPERTY_CHANGE, propData));
     offerPropertyChange("time-pos", 5.0);
 
-    await(() -> player.getCachedTime() == 5.0);
+    await().until(() -> player.getCachedTime() == 5.0);
+    assertThat(player.getCachedTime()).isEqualTo(5.0);
   }
 
   // ------------------------------------------------------------------
@@ -768,8 +780,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldThrow_whenCreateWithoutAnyLocatorResolves() {
-    assertThatThrownBy(() -> MpvPlayer.create(List.of(
-        (MpvLibraryLocator) () -> Optional.empty())))
+    MpvLibraryLocator emptyLocator = () -> Optional.empty();
+    List<MpvLibraryLocator> locators = List.of(emptyLocator);
+    assertThatThrownBy(() -> MpvPlayer.create(locators))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("No libmpv load key found");
   }
@@ -847,26 +860,6 @@ class MpvPlayerTest {
     System.clearProperty(name);
   }
 
-  private static void await(BooleanSupplier condition) {
-    await(condition, 5000);
-  }
-
-  private static void await(BooleanSupplier condition, long timeoutMs) {
-    long deadline = System.nanoTime() + TimeUnit.NANOSECONDS.convert(timeoutMs, TimeUnit.MILLISECONDS);
-    while (System.nanoTime() < deadline) {
-      if (condition.getAsBoolean()) {
-        return;
-      }
-      try {
-        Thread.sleep(10);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        throw new AssertionError("interrupted while awaiting event loop processing", e);
-      }
-    }
-    throw new AssertionError("timed out after " + timeoutMs + " ms awaiting: " + condition);
-  }
-
   private void offerEvent(Pointer event) {
     eventQueue.add(event);
   }
@@ -880,6 +873,16 @@ class MpvPlayerTest {
       retainedNative.add(data);
     }
     return ev;
+  }
+
+  /**
+   * Offers an event with an id the handler does not recognize. The mocked
+   * {@code mpv_wait_event} only unblocks once the queue is empty, so upon return
+   * every previously offered event has been delivered; in-order delivery also
+   * means the sentinel itself has been consumed.
+   */
+  private void offerSentinelAndWait() {
+    offerEvent(newEvent(SENTINEL_EVENT_ID, null));
   }
 
   private void offerPropertyChange(String name, double value) {
