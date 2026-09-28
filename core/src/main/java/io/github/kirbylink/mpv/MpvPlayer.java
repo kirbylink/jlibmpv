@@ -125,6 +125,12 @@ public class MpvPlayer implements AutoCloseable {
 
   private final AtomicBoolean initialized = new AtomicBoolean(false);
   private final AtomicBoolean running = new AtomicBoolean(false);
+  /**
+   * Countdown signalled by the event thread after its first {@code mpv_wait_event}
+   * call. {@link #initialize()} waits on it so the loop is guaranteed to be
+   * pumping events before initialization completes.
+   */
+  private final CountDownLatch eventLoopStarted = new CountDownLatch(1);
   // Whether the player starts paused (ManualCut) or auto-plays (preview). Set before
   // initialize(); defaults to paused so nothing plays until the user asks.
   private boolean startPaused = true;
@@ -318,6 +324,11 @@ public class MpvPlayer implements AutoCloseable {
     eventThread = new Thread(this::eventLoop, "mpv-events");
     eventThread.setDaemon(true);
     eventThread.start();
+    try {
+      eventLoopStarted.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
     log.debug("MpvPlayer initialized (libmpv api version {})", mpv.mpv_client_api_version());
   }
 
@@ -505,8 +516,13 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private void eventLoop() {
+    boolean firstIteration = true;
     while (running.get()) {
       Pointer evPtr = mpv.mpv_wait_event(handle, EVENT_TIMEOUT_SECONDS);
+      if (firstIteration) {
+        firstIteration = false;
+        eventLoopStarted.countDown();
+      }
       if (evPtr == null) {
         continue;
       }

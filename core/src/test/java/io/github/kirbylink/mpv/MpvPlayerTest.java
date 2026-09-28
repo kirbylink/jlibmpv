@@ -9,9 +9,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -23,7 +20,6 @@ import com.sun.jna.Memory;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
-import io.github.kirbylink.mpv.locator.OsDefaultLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -85,48 +81,6 @@ class MpvPlayerTest {
     handle = new Memory(16);
     renderCtx = new Memory(16);
     player = new MpvPlayer(mpv);
-
-    lenient().when(mpv.mpv_create()).thenReturn(handle);
-    // The mock returns immediately (no real timeout), so the answer sleeps a
-    // little to keep the event loop from hammering the mock. Enqueued event
-    // pointers are delivered in order.
-    lenient().when(mpv.mpv_wait_event(any(), anyDouble())).thenAnswer(invocation -> {
-      try {
-        // Blocks until an event is offered, so the loop never spins; the short
-        // timeout bounds how long the loop waits after close() flagged it done.
-        return eventQueue.poll(50, TimeUnit.MILLISECONDS);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return null;
-      }
-    });
-    lenient().when(mpv.mpv_render_context_create(any(PointerByReference.class), any(), any()))
-        .thenAnswer(invocation -> {
-          int rc = renderContextCreateResult.get();
-          if (rc == 0) {
-            ((PointerByReference) invocation.getArgument(0)).setValue(renderCtx);
-          }
-          return rc;
-        });
-    lenient().when(mpv.mpv_render_context_render(any(), any()))
-        .thenAnswer(invocation -> renderResult.get());
-    lenient().when(mpv.mpv_get_property(any(), any(), anyInt(), any()))
-        .thenAnswer(invocation -> {
-          String name = invocation.getArgument(1);
-          // name is null while Mockito is building a re-stubbing with
-          // matchers; the real calls always carry a property name.
-          Double value = name == null ? null : propertyValues.get(name);
-          if (value == null) {
-            return -1;
-          }
-          ((Memory) invocation.getArgument(3)).setDouble(0, value);
-          return 0;
-        });
-    lenient().when(mpv.mpv_command(any(), any(String[].class))).thenAnswer(invocation -> {
-      String[] args = invocation.getArgument(1);
-      int rc = commandResults.getOrDefault(args[0], 0);
-      return rc == 0 ? 0 : rc;
-    });
   }
 
   @AfterEach
@@ -140,6 +94,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldThrow_whenInitializeCalledTwice() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     assertThatThrownBy(() -> player.initialize())
@@ -158,6 +114,7 @@ class MpvPlayerTest {
 
   @Test
   void shouldDestroyHandle_whenMpvInitializeFails() {
+    stubCreate();
     when(mpv.mpv_initialize(handle)).thenReturn(-1);
 
     assertThatThrownBy(() -> player.initialize())
@@ -169,6 +126,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldApplyBaseOptions_whenInitialized() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     verify(mpv).mpv_set_option_string(handle, "vo", "libmpv");
@@ -180,6 +139,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldStartPlaying_whenStartPausedIsFalse() {
+    stubWaitEvent();
+    stubCreate();
     player.setStartPaused(false);
     player.initialize();
 
@@ -188,6 +149,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldObservePlaybackProperties_whenInitialized() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     verify(mpv).mpv_observe_property(handle, 0L, "time-pos", Libmpv.MPV_FORMAT_DOUBLE);
@@ -198,6 +161,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldDestroyHandle_whenClose() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     player.close();
@@ -214,6 +179,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldDestroyHandleOnlyOnce_whenCloseCalledTwice() {
+    stubWaitEvent();
+    stubCreate();
     player.initialize();
 
     player.close();
@@ -224,6 +191,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldDestroyHandleAsynchronously_whenCloseAsync() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     player.closeAsync();
@@ -244,6 +213,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldDeferLoadFile_whenRenderContextNotReady() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     player.loadFile("/tmp/video.mkv");
@@ -253,6 +224,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldIssueLoadFile_whenRenderContextReady() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubCommand();
     player.initialize();
     player.onGlInit();
     assertThat(player.isRenderCtxReady()).isTrue();
@@ -266,6 +241,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldIssuePendingFile_whenOnGlInit() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubCommand();
     player.initialize();
     player.loadFile("/tmp/video.mkv");
 
@@ -282,6 +261,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldThrow_whenRenderContextCreationFails() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
     player.initialize();
     renderContextCreateResult.set(-1);
 
@@ -294,6 +276,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldCreateRenderContext_whenOnGlInit() {
+    stubWaitEvent();
+    stubCreate();
+    stubRenderContextCreate();
     player.initialize();
 
     player.onGlInit();
@@ -304,6 +289,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldDoNothing_whenOnGlDisplayWithoutRenderContext() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     player.onGlDisplay(640, 480);
@@ -313,6 +300,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldRenderFrame_whenOnGlDisplayWithRenderContext() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubRender();
     player.initialize();
     player.onGlInit();
 
@@ -323,6 +314,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldFreeRenderContext_whenOnGlDispose() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
     player.initialize();
     player.onGlInit();
 
@@ -334,6 +328,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldSignalTeardownDone_whenOnGlDisposeWithoutRenderContext() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
 
     // No render context was ever created; close() must not block on the latch.
@@ -349,6 +345,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldRegisterAndUnregisterListeners_whenAddAndRemoveAreCalled() {
+    stubCreate();
+    stubWaitEvent();
     MpvPlayer.TimeListener time = seconds -> { };
     MpvPlayer.DurationListener duration = seconds -> { };
     MpvPlayer.FramerateListener framerate = fps -> { };
@@ -381,6 +379,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSendPauseCommand_whenPause() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.pause();
@@ -392,6 +393,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSendPlayCommand_whenPlay() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.play();
@@ -403,6 +407,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSendCycleCommand_whenTogglePlay() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.togglePlay();
@@ -413,6 +420,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSeekAbsolute_whenSeek() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.seek(5.0);
@@ -424,6 +434,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSeekRelative_whenSeekRelative() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.seekRelative(-1.5);
@@ -435,6 +448,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSendFrameStepCommands() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.frameStep();
@@ -448,6 +464,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSeekByDefaultFramerate_whenFrameStepTen() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.frameStepTen();
@@ -459,6 +478,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSeekByDefaultFramerate_whenFrameBackStepTen() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.frameBackStepTen();
@@ -484,6 +506,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldReadCurrentTimeFromMpv_whenNotCached() {
+    stubWaitEvent();
+    stubCreate();
+    stubGetProperty();
     player.initialize();
     propertyValues.put("time-pos", 3.5);
 
@@ -494,6 +519,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldReadDurationFromMpv_whenNotCached() {
+    stubCreate();
+    stubWaitEvent();
+    stubGetProperty();
     player.initialize();
     propertyValues.put("duration", 120.0);
 
@@ -504,6 +532,10 @@ class MpvPlayerTest {
 
 @Test
   void shouldSeekKeyframeForward_whenSecondsGiven() {
+    stubCreate();
+    stubWaitEvent();
+    stubGetProperty();
+    stubCommand();
     player.initialize();
     propertyValues.put("time-pos", 10.0);
 
@@ -516,6 +548,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldSeekKeyframeBackward_whenSecondsGiven() {
+    stubCreate();
+    stubWaitEvent();
+    stubGetProperty();
+    stubCommand();
     player.initialize();
     propertyValues.put("time-pos", 10.0);
 
@@ -528,6 +564,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldSendKeyframeSeekCommands_whenNoSecondsGiven() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
 
     player.seekKeyframeForward();
@@ -543,6 +582,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldConvertFramesUsingCachedFramerate_whenFramerateIsKnown() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerPropertyChange("framerate", 50.0);
 
@@ -552,6 +593,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldLogWarning_whenCommandFails() {
+    stubCreate();
+    stubWaitEvent();
+    stubCommand();
     player.initialize();
     commandResults.put("frame_step", -1);
 
@@ -563,6 +607,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldLogWarning_whenLoadFileCommandFails() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubCommand();
     player.initialize();
     player.onGlInit();
     commandResults.put("loadfile", -1);
@@ -576,6 +624,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldReturnNegativeTime_whenMpvGetPropertyFails() {
+    stubWaitEvent();
+    stubCreate();
+    stubGetProperty();
     player.initialize();
     // No property value is registered, so the mocked mpv_get_property reports
     // failure (-1) and the cached time stays at its initial value.
@@ -584,6 +635,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldNotBlock_whenCloseAfterGlDispose() {
+    stubWaitEvent();
+    stubCreate();
+    stubRenderContextCreate();
     player.initialize();
     player.onGlInit();
     player.onGlDispose();
@@ -597,6 +651,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldRestoreInterrupt_whenCloseIsInterruptedWhileJoiningEventThread() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     Thread me = Thread.currentThread();
     me.interrupt();
@@ -609,6 +665,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldRestoreInterrupt_whenCloseWaitsOnRenderContextTeardown() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
     player.initialize();
     player.onGlInit();
     // The render context is still attached; close() therefore blocks in
@@ -627,6 +686,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldStopEventLoop_whenShutdownEventIsReceived() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerEvent(newEvent(Libmpv.MPV_EVENT_SHUTDOWN, null));
 
@@ -636,6 +697,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldUpdateCachedTime_whenTimePosPropertyChangeIsReceived() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerPropertyChange("time-pos", 12.5);
 
@@ -645,6 +708,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldUpdateCachedDuration_whenDurationPropertyChangeIsReceived() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerPropertyChange("duration", 90.25);
 
@@ -654,6 +719,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldIgnoreNegativePropertyValues_whenPropertyChangeIsReceived() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerPropertyChange("time-pos", -1.0);
     offerPropertyChange("duration", 0.0);
@@ -667,6 +734,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldIgnoreUnknownProperties_whenPropertyChangeIsReceived() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerPropertyChange("idle-active", 1.0);
     offerSentinelAndWait();
@@ -676,6 +745,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldIgnoreNonDoublePropertyChanges() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     Memory name = new Memory(16);
     name.setString(0, "time-pos");
@@ -692,6 +763,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldIgnoreMalformedEvents_whenEventIsOfUnknownType() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     // An event id the handler does not recognize must be ignored: no state
     // change, no exception, and the loop must keep processing afterwards.
@@ -705,6 +778,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldProcessLogMessageEvent() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     offerLogMessage("info", "test log message");
     offerLogMessage("warn", "a warning");
@@ -718,6 +793,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldNotCrash_whenLogMessageCarriesNullNativePointers() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     Memory msgData = new Memory(32);
     // prefix = NULL, level = NULL, text = NULL, log_level = 0: a NULL native
@@ -731,6 +808,8 @@ class MpvPlayerTest {
 
   @Test
   void shouldIgnorePropertyChange_whenNameIsANullNativePointer() {
+    stubCreate();
+    stubWaitEvent();
     player.initialize();
     // A valid-size property struct whose name pointer is the NULL address must
     // be ignored (not dereferenced), leaving the cached time untouched.
@@ -751,6 +830,9 @@ class MpvPlayerTest {
 
   @Test
   void shouldResolveGlProcsThroughResolver_whenOnGlInit() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
     var resolver = new GlProcResolver(name -> new Memory(4), "GL");
     var resolverPlayer = new MpvPlayer(mpv, resolver);
     resolverPlayer.initialize();
@@ -765,6 +847,10 @@ class MpvPlayerTest {
 
   @Test
   void shouldLogWarning_whenGlRenderReturnsNonZero() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubRender();
     player.initialize();
     player.onGlInit();
     renderResult.set(-1);
@@ -851,6 +937,65 @@ class MpvPlayerTest {
   // ------------------------------------------------------------------
   // helpers
   // ------------------------------------------------------------------
+
+  private void stubCreate() {
+      when(mpv.mpv_create()).thenReturn(handle);
+  }
+
+  private void stubWaitEvent() {
+      // The mock returns immediately (no real timeout), so the answer sleeps a
+      // little to keep the event loop from hammering the mock. Enqueued event
+      // pointers are delivered in order.
+      when(mpv.mpv_wait_event(any(), anyDouble())).thenAnswer(invocation -> {
+        try {
+          // Blocks until an event is offered, so the loop never spins; the short
+          // timeout bounds how long the loop waits after close() flagged it done.
+          return eventQueue.poll(50, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return null;
+        }
+      });
+  }
+
+  private void stubRenderContextCreate() {
+      when(mpv.mpv_render_context_create(any(PointerByReference.class), any(), any()))
+          .thenAnswer(invocation -> {
+            int rc = renderContextCreateResult.get();
+            if (rc == 0) {
+              ((PointerByReference) invocation.getArgument(0)).setValue(renderCtx);
+            }
+            return rc;
+          });
+  }
+
+  private void stubRender() {
+      when(mpv.mpv_render_context_render(any(), any()))
+          .thenAnswer(invocation -> renderResult.get());
+  }
+
+  private void stubGetProperty() {
+      when(mpv.mpv_get_property(any(), any(), anyInt(), any()))
+          .thenAnswer(invocation -> {
+            String name = invocation.getArgument(1);
+            // name is null while Mockito is building a re-stubbing with
+            // matchers; the real calls always carry a property name.
+            Double value = name == null ? null : propertyValues.get(name);
+            if (value == null) {
+              return -1;
+            }
+            ((Memory) invocation.getArgument(3)).setDouble(0, value);
+            return 0;
+          });
+  }
+
+  private void stubCommand() {
+      when(mpv.mpv_command(any(), any(String[].class))).thenAnswer(invocation -> {
+        String[] args = invocation.getArgument(1);
+        int rc = commandResults.getOrDefault(args[0], 0);
+        return rc == 0 ? 0 : rc;
+      });
+  }
 
   private static void setPropertyQuietly(String name, String value) {
     System.setProperty(name, value);
