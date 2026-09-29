@@ -160,9 +160,12 @@ class MpvPlayerSoftwareRenderTest {
     stubCreate();
     stubWaitEvent();
     stubRenderContextCreate();
-    stubRenderWritingPixel(0, 0, 0, 0, 0);
     player.initialize();
 
+    // The assertion only checks the initialized-guard, so no render call is
+    // required. Stubbing the render call here would be racy: the background
+    // render thread may or may not have issued one before the test ends, which
+    // surfaces as a spurious UnnecessaryStubbingException on slow CI.
     assertThatThrownBy(() -> player.setSwTargetSize(640, 360))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("before initialization");
