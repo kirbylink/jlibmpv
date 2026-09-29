@@ -44,6 +44,11 @@ class MpvPlayerSoftwareRenderTest {
   @Mock
   private Libmpv mpv;
 
+  // Event the mocked event loop waits on; always empty in this test, so the
+  // poll timeout is what paces the loop (no busy spinning, no sleep).
+  private final java.util.concurrent.LinkedBlockingQueue<Pointer> eventQueue =
+      new java.util.concurrent.LinkedBlockingQueue<>();
+
   private Pointer handle;
   private Pointer renderCtx;
   private MpvPlayer player;
@@ -211,10 +216,9 @@ class MpvPlayerSoftwareRenderTest {
   private void stubWaitEvent() {
     when(mpv.mpv_wait_event(any(), anyDouble())).thenAnswer(invocation -> {
       try {
-        // The mock has no event queue in this test; sleep to keep the event
-        // loop from hammering the mock.
-        Thread.sleep(50);
-        return null;
+        // The queue is always empty in this test, so the poll timeout paces the
+        // event loop the same way a sleep would, without busy spinning.
+        return eventQueue.poll(50, TimeUnit.MILLISECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return null;
