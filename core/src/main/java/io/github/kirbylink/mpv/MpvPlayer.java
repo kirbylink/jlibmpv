@@ -10,6 +10,7 @@ import io.github.kirbylink.mpv.locator.ClasspathNativeLocator;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.OsDefaultLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
 
@@ -39,8 +42,13 @@ import lombok.extern.slf4j.Slf4j;
  *       may be called from the EDT or any worker thread;</li>
  *   <li>the event loop runs on a dedicated daemon thread
  *       ({@code mpv_wait_event} must never run on the GL thread);</li>
- *   <li>the render context is created, used, and freed exclusively inside the
- *       JOGL callbacks of the swing module's render panel (its owning GL thread).</li>
+ *   <li>with the OpenGL render API the render context is created, used, and freed
+ *       exclusively inside the JOGL callbacks of the swing module's render panel
+ *       (its owning GL thread);</li>
+ *   <li>with the software render API ({@link MpvConfig.RenderApi#SOFTWARE}) the
+ *       render context is owned by the player: a dedicated render thread renders
+ *       paced frames into a CPU pixel buffer after {@link #initialize()} and is
+ *       torn down by {@link #close()};</li>
  *   <li>time/duration/framerate changes are delivered on the EDT.</li>
  * </ul>
  *
@@ -66,8 +74,20 @@ public class MpvPlayer implements AutoCloseable {
   private static final int PARAM_OPENGL_FBO = 3;
   private static final int PARAM_FLIP_Y = 4;
   private static final int PARAM_BLOCK_FOR_TARGET_TIME = 12;
+  private static final int PARAM_SW_SIZE = 17;
+  private static final int PARAM_SW_FORMAT = 18;
+  private static final int PARAM_SW_STRIDE = 19;
+  private static final int PARAM_SW_POINTER = 20;
   private static final String API_TYPE_OPENGL = "opengl";
+  private static final String API_TYPE_SW = "sw";
+  private static final String SW_FORMAT_BGR0 = "bgr0";
   private static final int GL_RGBA8 = 0x8058;
+  // software render target (fixed size for the lifetime of the player)
+  private static final int DEFAULT_SW_WIDTH = 1280;
+  private static final int DEFAULT_SW_HEIGHT = 720;
+  // Extra guard interval for the SW render loop: BLOCK_FOR_TARGET_TIME paces
+  // playback, this only prevents a busy loop while mpv is idle (no frame due).
+  private static final long SW_RENDER_INTERVAL_MS = 16;
   // observed / set mpv properties
   private static final String PROP_TIME_POS = "time-pos";
   private static final String PROP_DURATION = "duration";
@@ -115,6 +135,7 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private final Libmpv mpv;
+  private final MpvConfig.RenderApi renderApi;
   private final List<TimeListener> timeListeners = new CopyOnWriteArrayList<>();
   private final List<DurationListener> durationListeners = new CopyOnWriteArrayList<>();
   private final List<FramerateListener> framerateListeners = new CopyOnWriteArrayList<>();
@@ -137,6 +158,16 @@ public class MpvPlayer implements AutoCloseable {
   private Pointer handle;
   private Pointer renderCtx;
   private volatile boolean renderCtxReady = false;
+  // Software rendering state (only used when renderApi == SOFTWARE).
+  private int swWidth;
+  private int swHeight;
+  private int swStride;
+  private Memory swPixelBuffer;
+  private SwFrameConverter swConverter;
+  private final AtomicReference<BufferedImage> swFrame = new AtomicReference<>();
+  private final AtomicLong swFramesRendered = new AtomicLong();
+  private volatile int swLastRenderRc = 0;
+  private Thread swRenderThread;
   private volatile String pendingFile;
   private final Object pendingFileLock = new Object();
   private Thread eventThread;
@@ -165,7 +196,18 @@ public class MpvPlayer implements AutoCloseable {
    * @param mpv the loaded libmpv binding
    */
   public MpvPlayer(Libmpv mpv) {
-    this(mpv, GlProcResolver.forCurrentPlatform());
+    this(mpv, new MpvConfig(), GlProcResolver.forCurrentPlatform());
+  }
+
+  /**
+   * Creates a player backed by the given libmpv binding, configured with the
+   * given config (e.g. the software render API).
+   *
+   * @param mpv the loaded libmpv binding
+   * @param config the player configuration
+   */
+  public MpvPlayer(Libmpv mpv, MpvConfig config) {
+    this(mpv, config, GlProcResolver.forCurrentPlatform());
   }
 
   /**
@@ -176,8 +218,23 @@ public class MpvPlayer implements AutoCloseable {
    * @param glResolver the OpenGL entry point resolver
    */
   MpvPlayer(Libmpv mpv, GlProcResolver glResolver) {
+    this(mpv, new MpvConfig(), glResolver);
+  }
+
+  MpvPlayer(Libmpv mpv, MpvConfig config, GlProcResolver glResolver) {
     this.mpv = mpv;
+    this.renderApi = config.getRenderApi();
     this.procAddr = (ctx, name) -> glResolver.resolve(name);
+    if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
+      applySwTargetSize(DEFAULT_SW_WIDTH, DEFAULT_SW_HEIGHT);
+    }
+  }
+
+  private void applySwTargetSize(int width, int height) {
+    this.swWidth = width;
+    this.swHeight = height;
+    this.swStride = ((swWidth * 4 + 63) / 64) * 64;
+    this.swConverter = new SwFrameConverter(swWidth, swHeight, swStride);
   }
 
   /**
@@ -203,6 +260,17 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
+   * Loads libmpv using the default locator chain and the given configuration
+   * (e.g. selecting the software render API).
+   *
+   * @param config the player configuration
+   * @return a ready-to-initialize player
+   */
+  public static MpvPlayer create(MpvConfig config) {
+    return create(defaultLocatorChain(null), config);
+  }
+
+  /**
    * Loads libmpv using the default locator chain, with an explicit path taking
    * precedence over the classpath resource. Precedence: the system property
    * {@code mpv.libmpv.path} (developer override), then the explicit {@code path}
@@ -217,6 +285,18 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
+   * Loads libmpv using the default locator chain, with an explicit path taking
+   * precedence over the classpath resource, and the given configuration.
+   *
+   * @param path absolute path to the libmpv shared library, or null/empty to skip it
+   * @param config the player configuration
+   * @return a ready-to-initialize player
+   */
+  public static MpvPlayer create(String path, MpvConfig config) {
+    return create(defaultLocatorChain(path), config);
+  }
+
+  /**
    * Loads libmpv by consulting the given locators in order and using the first
    * one that reports a load key.
    *
@@ -227,6 +307,20 @@ public class MpvPlayer implements AutoCloseable {
   public static MpvPlayer create(List<MpvLibraryLocator> locators) {
     String key = resolveLoadKey(locators);
     return new MpvPlayer(Libmpv.load(key));
+  }
+
+  /**
+   * Loads libmpv by consulting the given locators in order and using the first
+   * one that reports a load key, with the given configuration.
+   *
+   * @param locators the ordered locator chain; must not be empty
+   * @param config the player configuration
+   * @return a ready-to-initialize player
+   * @throws IllegalArgumentException if no locator reports a load key
+   */
+  public static MpvPlayer create(List<MpvLibraryLocator> locators, MpvConfig config) {
+    String key = resolveLoadKey(locators);
+    return new MpvPlayer(Libmpv.load(key), config);
   }
 
   /**
@@ -329,6 +423,24 @@ public class MpvPlayer implements AutoCloseable {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
+    if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
+      try {
+        startSoftwareRendering();
+      } catch (RuntimeException e) {
+        // The event loop is already running and the mpv handle alive; abort
+        // the whole initialization like the earlier failure path does.
+        running.set(false);
+        try {
+          eventThread.join(1000);
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+        }
+        mpv.mpv_terminate_destroy(handle);
+        handle = null;
+        initialized.set(false);
+        throw e;
+      }
+    }
     log.debug("MpvPlayer initialized (libmpv api version {})", mpv.mpv_client_api_version());
   }
 
@@ -421,6 +533,9 @@ public class MpvPlayer implements AutoCloseable {
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
+    }
+    if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
+      stopSoftwareRendering();
     }
     if (renderCtxReady) {
       // The render context is still owned by the GL thread; wait for it to be
@@ -727,6 +842,157 @@ public class MpvPlayer implements AutoCloseable {
 
   private static String formatNumber(double value) {
     return String.valueOf(value);
+  }
+
+  // ------------------------------------------------------------------
+  // software render context (only when renderApi == SOFTWARE)
+  // ------------------------------------------------------------------
+
+  /**
+   * Sets the software render target size. Only relevant for the software
+   * render API; must be called before {@link #initialize()}.
+   *
+   * @param width the target width in pixels
+   * @param height the target height in pixels
+   */
+  public void setSwTargetSize(int width, int height) {
+    if (initialized.get()) {
+      throw new IllegalStateException("SW target size can only be set before initialization");
+    }
+    applySwTargetSize(width, height);
+  }
+
+  private void startSoftwareRendering() {
+    swPixelBuffer = new Memory((long) swStride * swHeight);
+    createSoftwareRenderContext();
+    swRenderThread = new Thread(this::swRenderLoop, "mpv-sw-render");
+    swRenderThread.setDaemon(true);
+    swRenderThread.start();
+  }
+
+  private void createSoftwareRenderContext() {
+    try (Memory apiType = new Memory(3);
+        Memory createParams =
+            packParams(new int[] {PARAM_API_TYPE}, new Pointer[] {apiType})) {
+      apiType.setString(0, API_TYPE_SW);
+
+      PointerByReference res = new PointerByReference();
+      int crc = mpv.mpv_render_context_create(res, handle, createParams);
+      if (crc != 0) {
+        throw new IllegalStateException("mpv_render_context_create(sw) failed: " + crc);
+      }
+      renderCtx = res.getValue();
+      renderCtxReady = true;
+      log.debug("mpv software render context created ({}x{})", swWidth, swHeight);
+    }
+
+    String file;
+    synchronized (pendingFileLock) {
+      file = pendingFile;
+    }
+    if (file != null) {
+      issueLoadFile(file);
+    }
+  }
+
+  private void swRenderLoop() {
+    while (running.get()) {
+      swRenderFrame();
+      try {
+        // BLOCK_FOR_TARGET_TIME paces playback to the video's frame rate; the
+        // sleep only guards against a busy loop while mpv is idle (no frame
+        // due yet, e.g. before a file is loaded or while paused).
+        Thread.sleep(SW_RENDER_INTERVAL_MS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
+  }
+
+  private void swRenderFrame() {
+    try (Memory sizeBuf = new Memory(8);
+        Memory fmtBuf = new Memory(5);
+        Memory strideBuf = new Memory(8);
+        Memory blockBuf = new Memory(4);
+        Memory params = packParams(
+            new int[] {
+              PARAM_SW_SIZE,
+              PARAM_SW_FORMAT,
+              PARAM_SW_STRIDE,
+              PARAM_SW_POINTER,
+              PARAM_BLOCK_FOR_TARGET_TIME},
+            new Pointer[] {sizeBuf, fmtBuf, strideBuf, swPixelBuffer, blockBuf})) {
+      sizeBuf.setInt(0, swWidth);
+      sizeBuf.setInt(4, swHeight);
+      fmtBuf.setString(0, SW_FORMAT_BGR0);
+      strideBuf.setLong(0, swStride);
+      blockBuf.setInt(0, 1);
+
+      int rc = mpv.mpv_render_context_render(renderCtx, params);
+      swLastRenderRc = rc;
+      if (rc == 0) {
+        swFrame.set(swConverter.convert(swPixelBuffer));
+        swFramesRendered.incrementAndGet();
+      }
+    }
+  }
+
+  /**
+   * Returns the most recently software-rendered frame, or {@code null} until
+   * the first frame has been rendered.
+   *
+   * <p>The returned image is shared: the player reuses and updates it in place
+   * on every rendered frame, so consumers must not keep a reference across a
+   * repaint or copy the pixels if they need a stable snapshot.</p>
+   *
+   * @return the current software-render frame, or null before the first frame
+   */
+  public BufferedImage getSwFrame() {
+    return swFrame.get();
+  }
+
+  /**
+   * Returns how many frames the software render loop has rendered so far.
+   *
+   * @return the number of successfully rendered frames
+   */
+  public long getSwFramesRendered() {
+    return swFramesRendered.get();
+  }
+
+  /**
+   * Returns the return code of the last software render call.
+   *
+   * @return the last {@code mpv_render_context_render} return code
+   */
+  int getSwLastRenderRc() {
+    return swLastRenderRc;
+  }
+
+  /**
+   * Stops the software render thread and releases the software render context
+   * on the calling thread. Must only run after the event loop has stopped;
+   * the render thread is joined before the context is freed so no render call
+   * can race the free.
+   */
+  private void stopSoftwareRendering() {
+    if (swRenderThread != null) {
+      swRenderThread.interrupt();
+      try {
+        swRenderThread.join(2000);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      swRenderThread = null;
+    }
+    if (renderCtx != null) {
+      mpv.mpv_render_context_free(renderCtx);
+      renderCtx = null;
+      renderCtxReady = false;
+      renderCtxTeardownDone.countDown();
+      log.debug("mpv software render context released");
+    }
   }
 
   // ------------------------------------------------------------------

@@ -15,3 +15,6 @@ The format is based on [Semantic Versioning](https://semver.org/).
 - Build: Checkstyle (Google), JaCoCo (unit + integration), Surefire/Failsafe test split,
   source and Javadoc jar packaging.
 - CI: Drone pipeline for Gitea, GitHub Actions workflow for GitHub, SonarQube analysis.
+- Software rendering: `MpvConfig.RenderApi.SOFTWARE` plus `MpvSwImagePanel` (Java2D display
+  without GPU/OpenGL), a paced software render loop in `MpvPlayer`, and a `--sw` mode in the
+  QuickStart example.
