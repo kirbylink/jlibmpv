@@ -33,8 +33,12 @@ import org.slf4j.LoggerFactory;
  *        -cp ... io.github.kirbylink.mpv.examples.QuickStart /path/to/video.mp4
  * }</pre>
  *
- * <p>Alternatively, run straight from the jlibmpv checkout with Maven
- * (run from the repository root; {@code mvn install} is not required):</p>
+ * <p>Alternatively, run straight from the jlibmpv checkout with Maven.
+ * From the repository root, install the modules once (and again after
+ * changing jlibmpv code), then run:</p>
+ * <pre>{@code
+ *   mvn -q install -DskipTests
+ * }</pre>
  * <pre>{@code
  *   # on a machine with libmpv installed (e.g. `apt install libmpv1`)
  *   mvn -q exec:java -pl examples \
