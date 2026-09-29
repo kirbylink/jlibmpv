@@ -18,7 +18,9 @@ import org.slf4j.LoggerFactory;
  * Minimal quick start for jlibmpv: loads a media file passed as the first
  * command line argument and plays it in a small Swing window.
  *
-* <p>Usage:</p>
+* <p>Usage (the {@code ...} in {@code -cp ...} stands for the classpath with the
+ * jlibmpv jars and their dependencies, e.g. as resolved by
+ * {@code mvn dependency:build-classpath}):</p>
  * <pre>{@code
  *   # on a machine with libmpv installed (e.g. `apt install libmpv1`)
  *   java -cp ... io.github.kirbylink.mpv.examples.QuickStart /path/to/video.mp4
@@ -29,6 +31,26 @@ import org.slf4j.LoggerFactory;
  *   # or point at an explicit library location
  *   java -Dmpv.libmpv.path=/path/to/libmpv.so \
  *        -cp ... io.github.kirbylink.mpv.examples.QuickStart /path/to/video.mp4
+ * }</pre>
+ *
+ * <p>Alternatively, run straight from the jlibmpv checkout with Maven
+ * (run from the repository root; {@code mvn install} is not required):</p>
+ * <pre>{@code
+ *   # on a machine with libmpv installed (e.g. `apt install libmpv1`)
+ *   mvn -q exec:java -pl examples \
+ *       -Dexec.mainClass=io.github.kirbylink.mpv.examples.QuickStart \
+ *       -Dexec.args="/path/to/video.mp4"
+ *
+ *   # software rendering (no GPU required; uses the SW render API)
+ *   mvn -q exec:java -pl examples \
+ *       -Dexec.mainClass=io.github.kirbylink.mpv.examples.QuickStart \
+ *       -Dexec.args="--sw /path/to/video.mp4"
+ *
+ *   # or point at an explicit library location
+ *   mvn -q exec:java -pl examples \
+ *       -Dexec.mainClass=io.github.kirbylink.mpv.examples.QuickStart \
+ *       -Dexec.args="/path/to/video.mp4" \
+ *       -Dmpv.libmpv.path=/path/to/libmpv.so
  * }</pre>
  *
  */
