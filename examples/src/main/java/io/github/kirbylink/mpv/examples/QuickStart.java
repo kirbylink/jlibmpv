@@ -70,6 +70,7 @@ public final class QuickStart {
       config.renderApi(MpvConfig.RenderApi.SOFTWARE);
     }
     MpvPlayer player = MpvPlayer.create(locators, config);
+    player.setStartPaused(false);
     player.initialize();
     player.loadFile(mediaFile);
     player.addTimeListener(
