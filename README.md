@@ -65,6 +65,13 @@ panel.start();
 Closing the frame should call `panel.stop()` and then `player.close()` so that the render
 context is freed on its owning GL thread before the handle is destroyed.
 
+## Trying it out
+
+The `examples` module ships a runnable `QuickStart` player. Its
+[README](examples/README.md) explains how to start it with Maven or plain
+`java`, how `libmpv` is located, and how to use the GPU-free `--sw` render
+mode.
+
 ## Building
 
 ```sh
