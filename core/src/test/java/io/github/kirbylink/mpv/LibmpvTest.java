@@ -3,6 +3,7 @@ package io.github.kirbylink.mpv;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.File;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -14,10 +15,14 @@ class LibmpvTest {
 
   @Test
   void shouldThrow_whenLibmpvIsNotFoundAtGivenPath() {
-    assertThatThrownBy(() -> Libmpv.load("/definitely/not/a/real/libmpv.so"))
+    String rawPath = "/definitely/not/a/real/libmpv.so";
+    // the exception message echoes File.getAbsolutePath(), which normalizes the
+    // path per platform (backslashes and a drive prefix on Windows)
+    String expectedPath = new File(rawPath).getAbsolutePath();
+    assertThatThrownBy(() -> Libmpv.load(rawPath))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("libmpv not found at")
-        .hasMessageContaining("/definitely/not/a/real/libmpv.so");
+        .hasMessageContaining(expectedPath);
   }
 
   @Test
