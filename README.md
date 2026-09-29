@@ -1,0 +1,92 @@
+# jlibmpv
+
+Java bindings for the [libmpv](https://mpv.io/manual/stable/#libmpv) in-process video
+player, built on top of [JNA](https://github.com/java-native-access/jna).
+
+`jlibmpv` embeds an [mpv](https://mpv.io) player directly into a Java process: create a
+handle, load a file (or an EDL list of segments), and render the frames either into a
+Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
+
+> **Licensing note.** The Java code in this repository is MIT-licensed and does **not**
+> bundle any native binaries. The native `libmpv` library it talks to is
+> [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html) licensed and must be provided at
+> runtime by you (or by your application). This keeps the library itself free of the GPL.
+
+## Modules
+
+| Artifact | Description |
+|---|---|
+| `jlibmpv-core` | The player handle, JNA bridge to `libmpv`, frame-accurate option helpers, event listeners. No GUI dependencies. |
+| `jlibmpv-edl` | Parsing of MPV EDL files and derivation of preview/cut geometry. Pure Java. |
+| `jlibmpv-swing` | Swing integration: a JOGL-backed render panel that draws the player into a `JComponent`. |
+| `jlibmpv-examples` | Runnable quick-start examples. |
+
+## Requirements
+
+- **JDK 17+**
+- A loadable `libmpv` at runtime (see below). Reference version: mpv `v0.41.0`
+  (client API 131077).
+- For the OpenGL render path (Swing): OpenGL ≥ 2.1 (or OpenGL ES 2.0). Without a suitable
+  GL context the software render mode can be used instead.
+
+## Getting `libmpv`
+
+The library locates the native library through a `MpvLibraryLocator` (see the core module
+Javadoc). Out of the box it checks:
+
+1. the system property `-Dmpv.libmpv.path=/path/to/libmpv`,
+2. the default platform locations (e.g. `libmpv.so` / `mpv.dll` / `libmpv.dylib`).
+
+On Linux a package manager usually suffices (`apt install libmpv1`), on macOS
+`brew install mpv`. For Windows / no-GPU setups see the `mpv-natives` companion project
+(self-built `libmpv` release binaries).
+
+## Usage (in-process player + Swing)
+
+```java
+var player = MpvPlayer.create();          // locates libmpv via the default locators
+player.setStartPaused(true);
+player.initialize();
+player.loadFile("/path/to/movie.mkv");
+
+var panel = new MpvRenderPanel(player);   // JOGL canvas
+player.addTimeListener(pos -> System.out.println("position: " + pos));
+
+var frame = new JFrame("jlibmpv") {{
+  setDefaultCloseOperation(EXIT_ON_CLOSE);
+  add(panel);
+  pack();
+  setLocationRelativeTo(null);
+  setVisible(true);
+}};
+panel.start();
+```
+
+Closing the frame should call `panel.stop()` and then `player.close()` so that the render
+context is freed on its owning GL thread before the handle is destroyed.
+
+## Building
+
+```sh
+mvn verify
+```
+
+Runs unit tests, integration tests (`*IT`), JaCoCo reports and Checkstyle. GUI integration
+tests need a display; on a headless machine use a virtual framebuffer:
+
+```sh
+xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
+```
+
+See [BUILD.md](BUILD.md) for more.
+
+## CI
+
+This repository is developed on Gitea (CI: Drone, `.drone.yml`) and mirrored to GitHub.
+The `.drone.yml` file is inert on GitHub — GitHub CI is driven by the workflows in
+`.github/workflows/`.
+
+## License
+
+[MIT](LICENSE). The native `libmpv` binary is GPL-3.0 and is **not** distributed with this
+library.

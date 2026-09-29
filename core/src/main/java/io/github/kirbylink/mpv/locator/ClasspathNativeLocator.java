@@ -1,0 +1,184 @@
+package io.github.kirbylink.mpv.locator;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Locates {@code libmpv} bundled on the classpath, JOGL-style.
+ *
+ * <p>Native artifacts are packaged as separate classifier jars (e.g.
+ * {@code jlibmpv-0.1.0-natives-linux-amd64.jar}) that place the shared library
+ * under {@code /natives/<os>/<arch>}/. Depending on the matching classifier makes
+ * the resource visible on the application classpath; this locator extracts it to
+ * a temporary file (shared libraries cannot be {@code dlopen}ed directly from a
+ * jar) and points the loader at that file.</p>
+ *
+ * <p>Extraction happens inside a private per-user directory
+ * ({@code ~/.jlibmpv/natives}) rather than the public system temp
+ * directory, so that no other local user can observe or tamper with the
+ * shared library before it is loaded. On POSIX systems the directory is
+ * created with owner-only permissions. Extracted files are registered for
+ * deletion on JVM shutdown.</p>
+ *
+ * <p>When no bundled resource is present on the classpath, this locator
+ * reports an empty result so the next locator in the chain is consulted.</p>
+ */
+public final class ClasspathNativeLocator implements MpvLibraryLocator {
+
+  private static final String ARCH_AMD64 = "amd64";
+  private static final String ARCH_X86_64 = "x86_64";
+  private static final String ARCH_AARCH64 = "aarch64";
+  private static final String DIR_WINDOWS = "windows";
+
+  /**
+   * Creates a locator for the native library bundled for the current OS and
+   * architecture.
+   *
+   * @return a locator that resolves the classpath resource matching this platform
+   */
+  public static ClasspathNativeLocator forCurrentPlatform() {
+    return forPlatform(osKey(), archKey());
+  }
+
+  /**
+   * Creates a locator for the given platform, decoupled from the host
+   * properties. Test seam for {@link #forCurrentPlatform()}.
+   *
+   * @param os the normalized OS key as returned by {@link #osKey()}
+   * @param arch the normalized architecture key as returned by {@link #archKey()}
+   * @return a locator that resolves the classpath resource for that platform
+   */
+  public static ClasspathNativeLocator forPlatform(String os, String arch) {
+    String gnuArch = arch.equals(ARCH_AMD64) ? ARCH_X86_64 : ARCH_AARCH64;
+    List<String> dirs = new ArrayList<>();
+    switch (os) {
+      case "linux" -> {
+        dirs.add("linux/" + arch);
+        dirs.add("linux/" + gnuArch);
+      }
+      case DIR_WINDOWS -> {
+        dirs.add(DIR_WINDOWS + "/" + arch);
+        dirs.add(DIR_WINDOWS + "/" + gnuArch);
+      }
+      default -> {
+        dirs.add("macos/" + arch);
+        dirs.add("macos/" + gnuArch);
+        dirs.add("macosx/" + arch);
+        dirs.add("macosx/" + gnuArch);
+      }
+    }
+    return new ClasspathNativeLocator(dirs, fileNameFor(os));
+  }
+
+  /**
+   * Creates a locator for a specific classpath resource. Primarily useful in
+   * tests, where the host platform must not dictate the resource under test.
+   *
+   * @param resourceDirs the {@code /natives/}-relative directory candidates, in priority order
+   * @param fileName the file name of the shared library inside those directories
+   */
+  public ClasspathNativeLocator(List<String> resourceDirs, String fileName) {
+    this.resourceDirs = List.copyOf(resourceDirs);
+    this.fileName = fileName;
+  }
+
+  private final List<String> resourceDirs;
+  private final String fileName;
+
+  @Override
+  public Optional<String> locate() {
+    for (String dir : resourceDirs) {
+      URL resource = getClass().getResource("/natives/" + dir + "/" + fileName);
+      if (resource == null) {
+        continue;
+      }
+      try (InputStream in = resource.openStream()) {
+        Path temp = Files.createTempFile(extractionDir(), "jlibmpv", "-" + fileName);
+        temp.toFile().deleteOnExit();
+        Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+        return Optional.of(temp.toString());
+      } catch (IOException e) {
+        throw new UncheckedIOException("Failed to extract bundled libmpv from classpath: "
+            + "/natives/" + dir + "/" + fileName, e);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Returns the private per-user directory the bundled native library is
+   * extracted into, creating it (owner-only on POSIX) if necessary.
+   *
+   * @return the extraction directory
+   * @throws UncheckedIOException if the directory cannot be created
+   */
+  private static Path extractionDir() {
+    Path dir = Path.of(System.getProperty("user.home"), ".jlibmpv", "natives");
+    try {
+      Files.createDirectories(dir);
+      applyOwnerOnlyPermissions(dir);
+      return dir;
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to create native extraction dir: " + dir, e);
+    }
+  }
+
+  private static void applyOwnerOnlyPermissions(Path dir) throws IOException {
+    try {
+      Set<PosixFilePermission> perms = PosixFilePermissions.fromString("rwx------");
+      Files.setPosixFilePermissions(dir, perms);
+    } catch (UnsupportedOperationException ignored) {
+      // non-POSIX filesystem: user.home is already private to this user
+    }
+  }
+
+  /**
+   * Maps the {@code os.name} system property to the normalized OS key.
+   * Package-private test seam for {@link #forCurrentPlatform()}.
+   *
+   * @return "windows", "macos" or "linux"
+   */
+  static String osKey() {
+    String os = System.getProperty("os.name", "").toLowerCase();
+    if (os.contains("win")) {
+      return DIR_WINDOWS;
+    }
+    if (os.contains("mac") || os.contains("darwin")) {
+      return "macos";
+    }
+    return "linux";
+  }
+
+  /**
+   * Maps the {@code os.arch} system property to the normalized architecture
+   * key. Package-private test seam for {@link #forCurrentPlatform()}.
+   *
+   * @return "arm64" or "amd64"
+   */
+  static String archKey() {
+    String arch = System.getProperty("os.arch", "").toLowerCase();
+    if (arch.contains(ARCH_AARCH64) || arch.contains("arm64")) {
+      return "arm64";
+    }
+    return ARCH_AMD64;
+  }
+
+  private static String fileNameFor(String os) {
+    return switch (os) {
+      case DIR_WINDOWS -> "libmpv-2.dll";
+      case "macos" -> "libmpv.dylib";
+      default -> "libmpv.so";
+    };
+  }
+}

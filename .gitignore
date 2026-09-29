@@ -1,0 +1,78 @@
+# ---> Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/
+/mvnw
+/mvnw.cmd
+
+# --- Local test media (video/audio used only for manual runs)
+*.mpg
+*.mp4
+*.mkv
+*.avi
+*.m4a
+*.mp3
+*.wav
+
+# --- IDE: Eclipse
+.metadata
+bin/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~.nib
+local.properties
+.settings/
+.loadpath
+.recommenders
+.classpath
+.externalToolBuilders/
+*.launch
+*.pydevproject
+.cproject
+.autotools
+.factorypath
+.buildpath
+.target
+.tern-project
+.tern-project
+.texlipse
+.springBeans
+.recommenders/
+.apt_generated/
+.apt_generated_test/
+.cache-main
+.scala_dependencies
+.worksheet
+.project
+
+# --- IDE: IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# --- IDE: VS Code
+.vscode/
+
+# --- Java
+*.class
+*.log
+*.ctxt
+.mtj.tmp/
+hs_err_pid*
+
+# --- OS
+.DS_Store
+Thumbs.db
+
+# --- Local planning docs (kept out of the release)
+docs/

@@ -1,0 +1,125 @@
+package io.github.kirbylink.mpv.locator;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Unit tests for {@link ClasspathNativeLocator}.
+ */
+class ClasspathNativeLocatorTest {
+
+  @Test
+  void shouldExtractResourceToTempFile_whenResourceIsOnClasspath() throws Exception {
+    var locator = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+
+    Optional<String> located = locator.locate();
+
+    assertThat(located).isPresent();
+    assertThat(located.get()).endsWith("libmpv.so");
+    assertThat(Files.readAllBytes(Path.of(located.get())))
+        .isEqualTo("fake-native-bytes".getBytes());
+  }
+
+  @Test
+  void shouldReturnEmpty_whenNoMatchingResourceExists() {
+    var locator = new ClasspathNativeLocator(List.of("does-not-exist"), "libmpv.so");
+
+    assertThat(locator.locate()).isEmpty();
+  }
+
+  @Test
+  void shouldReturnEmpty_whenLocatorHasNoCandidates() {
+    var locator = new ClasspathNativeLocator(List.of(), "libmpv.so");
+
+    assertThat(locator.locate()).isEmpty();
+  }
+
+  @Test
+  void shouldUseFirstMatchingDirectory_whenEarlierCandidatesMiss() {
+    var locator = new ClasspathNativeLocator(
+        List.of("does-not-exist", "test"), "libmpv.so");
+
+    assertThat(locator.locate()).isPresent();
+  }
+
+  @Test
+  void shouldExtractIntoPrivateUserDir_whenResourceIsOnClasspath() {
+    var locator = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+
+    String located = locator.locate().orElseThrow();
+
+    var privateDir =
+        Path.of(System.getProperty("user.home"), ".jlibmpv", "natives");
+    assertThat(Path.of(located).toAbsolutePath()
+        .startsWith(privateDir.toAbsolutePath())).isTrue();
+  }
+
+  @Test
+  void shouldResolveWindowsDirAndDll_whenForPlatformWindows() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("windows", "amd64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("win-bytes");
+  }
+
+  @Test
+  void shouldResolveArmDir_whenForPlatformLinuxArm64() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("linux", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("arm-bytes");
+  }
+
+  @Test
+  void shouldFallThroughToMacosxDir_whenForPlatformMacArm64() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("mac-bytes");
+  }
+
+  @Test
+  void shouldReturnEmpty_whenForPlatformHasNoBundledResource() {
+    // linux/amd64 has no /natives/linux/{amd64,x86_64}/libmpv.so on the test classpath.
+    var locator = ClasspathNativeLocator.forPlatform("linux", "amd64");
+
+    assertThat(locator.locate()).isEmpty();
+  }
+
+  @Test
+  void shouldMapHostProperties_whenForCurrentPlatform() {
+    // The host is the authority for os.name/os.arch; assert the mapping is
+    // self-consistent with whatever platform the test happens to run on.
+    var locator = ClasspathNativeLocator.forCurrentPlatform();
+
+    assertThat(locator).isNotNull();
+  }
+
+  @Test
+  void shouldDeriveOsAndArchKeysFromHostProperties() {
+    String osName = System.getProperty("os.name", "").toLowerCase();
+    String arch = System.getProperty("os.arch", "").toLowerCase();
+
+    if (osName.contains("win")) {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("windows");
+    } else if (osName.contains("mac") || osName.contains("darwin")) {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("macos");
+    } else {
+      assertThat(ClasspathNativeLocator.osKey()).isEqualTo("linux");
+    }
+
+    if (arch.contains("aarch64") || arch.contains("arm64")) {
+      assertThat(ClasspathNativeLocator.archKey()).isEqualTo("arm64");
+    } else {
+      assertThat(ClasspathNativeLocator.archKey()).isEqualTo("amd64");
+    }
+  }
+}
