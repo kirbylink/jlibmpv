@@ -56,7 +56,18 @@ steps:
 - name: Run Unit Tests
   <<: *default_build_option
   commands:
-  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+  # On failure, dump the surefire crash dumps and any JVM crash logs into the
+  # step log before failing the step (a forked-VM SIGABRT otherwise leaves no
+  # trace in the worker container).
+  - >
+    mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+    || { echo "=== surefire dump files ===";
+    for f in core/target/surefire-reports/*.dump core/target/surefire-reports/*.dumpstream;
+    do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done;
+    echo "=== JVM crash logs ===";
+    for f in core/hs_err_pid*.log;
+    do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done;
+    exit 1; }
 
 - name: Run Integration Tests
   <<: *default_build_option
@@ -159,7 +170,18 @@ steps:
 - name: Run Unit Tests
   <<: *default_build_option
   commands:
-  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+  # On failure, dump the surefire crash dumps and any JVM crash logs into the
+  # step log before failing the step (a forked-VM SIGABRT otherwise leaves no
+  # trace in the worker container).
+  - >
+    mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+    || { echo "=== surefire dump files ===";
+    for f in core/target/surefire-reports/*.dump core/target/surefire-reports/*.dumpstream;
+    do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done;
+    echo "=== JVM crash logs ===";
+    for f in core/hs_err_pid*.log;
+    do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done;
+    exit 1; }
 
 - name: Run Integration Tests
   <<: *default_build_option
