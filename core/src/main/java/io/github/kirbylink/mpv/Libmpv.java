@@ -182,38 +182,55 @@ public interface Libmpv extends com.sun.jna.Library {
     String setlocale(int category, String locale);
   }
 
+/** LC_NUMERIC category constant and the C runtime library that hosts setlocale(). */
+  record LocaleSpec(int lcNumeric, String crtLib) {}
+
+  /**
+   * Resolves the {@link LocaleSpec} for the given os.name. The LC_NUMERIC
+   * constant differs per platform: glibc numbers it 1, the BSD/Darwin and
+   * MSVC CRTs number it 4 (LC_ALL=0, LC_COLLATE=1, LC_CTYPE=2,
+   * LC_MONETARY=3, LC_NUMERIC=4, LC_TIME=5). Unknown operating systems
+   * default to the glibc spec, since that is also what real Linux JVMs
+   * report.
+   *
+   * @param osName the lower-cased value of the os.name system property
+   * @return the LC_NUMERIC constant and the C runtime library name to load
+   */
+  static LocaleSpec localeSpecFor(String osName) {
+    String os = osName == null ? "" : osName.toLowerCase();
+    if (os.contains("win")) {
+      return new LocaleSpec(4, "msvcrt");
+    }
+    if (os.contains("mac")) {
+      // the macOS C library is libSystem; "c" (libc.dylib) does not exist there
+      return new LocaleSpec(4, "libSystem.B.dylib");
+    }
+    return new LocaleSpec(1, "c");
+  }
+
   /**
    * Forces LC_NUMERIC to the "C" locale. libmpv parses doubles with the C
-   * locale, so LC_NUMERIC must be "C" before any mpv handle is created. On a
-   * German system the default numeric locale uses a comma decimal separator,
-   * which would make mpv mis-parse numbers.
-   *
-   * <p>The LC_NUMERIC constant and the C runtime library differ per
-   * platform:</p>
-   * <ul>
-   *   <li>Windows/MSVC: LC_NUMERIC = 2, setlocale() in msvcrt.dll</li>
-   *   <li>POSIX (Linux): LC_NUMERIC = 1, setlocale() in libc ("c")</li>
-   * </ul>
+   * locale and refuses to start otherwise: on a German system the default
+   * numeric locale uses a comma decimal separator, which would make mpv
+   * mis-parse numbers (and mpv_create() returns NULL if LC_NUMERIC is not
+   * "C" or "C.UTF-8").
    *
    * <p>Best effort: if setlocale() cannot be reached we warn and continue
-   * rather than crash. glibc adopts the environment locale at process start
-   * (so on a German Linux box this call is required); the Windows C runtime
-   * starts in "C" and the JVM does not switch it to the system locale, so on
-   * Windows the numeric locale is usually already correct and this call is a
-   * no-op safety net.</p>
+   * rather than crash. glibc and Darwin adopt the environment locale at
+   * process start (so this call is required on a German Linux or macOS box);
+   * the Windows C runtime starts in "C" and the JVM does not switch it to
+   * the system locale, so on Windows this call is a no-op safety net.</p>
    */
   static void setNumericLocaleC() {
-    String os = System.getProperty("os.name", "").toLowerCase();
-    int lcNumeric = os.contains("win") ? 2 : 1;
-    String crtLib = os.contains("win") ? "msvcrt" : "c";
+    LocaleSpec spec = localeSpecFor(System.getProperty("os.name"));
     try {
-      Libc libc = Native.load(crtLib, Libc.class);
-      String prev = libc.setlocale(lcNumeric, "C");
+      Libc libc = Native.load(spec.crtLib(), Libc.class);
+      String prev = libc.setlocale(spec.lcNumeric(), "C");
       if (prev == null) {
         LOG.warn("setlocale(LC_NUMERIC, \"C\") returned null; continuing");
       }
     } catch (Throwable t) {
-      LOG.warn("Could not force LC_NUMERIC=C via {} ({}); continuing", crtLib, t);
+      LOG.warn("Could not force LC_NUMERIC=C via {}; continuing", spec.crtLib(), t);
     }
   }
 }
