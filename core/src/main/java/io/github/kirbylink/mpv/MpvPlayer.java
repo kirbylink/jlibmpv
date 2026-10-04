@@ -1040,18 +1040,25 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
-   * Renders one frame into the current default framebuffer. Must be called
-   * from the JOGL {@code display()} callback of the render panel.
+   * Renders one frame into the given framebuffer. Must be called from the JOGL
+   * {@code display()} callback of the render panel.
    *
-   * @param width current canvas width
-   * @param height current canvas height
+   * <p>The caller chooses the target framebuffer; pass {@code 0} to render into
+   * the current default framebuffer or the id of an offscreen framebuffer.
+   * Rendering into an offscreen framebuffer avoids drawing into the window's
+   * default framebuffer, which some platforms (notably macOS) reject for the
+   * window backbuffer with {@code GL_INVALID_FRAMEBUFFER_OPERATION}.</p>
+   *
+   * @param fboId the framebuffer object to render into ({@code 0} = default)
+   * @param width current canvas width in pixels
+   * @param height current canvas height in pixels
    */
-  public void onGlDisplay(int width, int height) {
+  public void onGlDisplay(int fboId, int width, int height) {
     if (renderCtx == null || !renderCtxReady) {
       return;
     }
     OpenGLFbo fbo = new OpenGLFbo();
-    fbo.fbo = 0;
+    fbo.fbo = fboId;
     fbo.w = width;
     fbo.h = height;
     fbo.internal_format = GL_RGBA8;
