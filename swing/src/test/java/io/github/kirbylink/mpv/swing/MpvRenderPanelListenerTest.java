@@ -173,7 +173,7 @@ class MpvRenderPanelListenerTest {
       verify(gl3).glBlitFramebuffer(0, 0, SURF_W, SURF_H, 0, 0, SURF_W, SURF_H,
           GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
       verify(gl3).glGetError();
-      verify(player, times(1)).onGlDisplay(eq(7), eq(SURF_W), eq(SURF_H));
+      verify(player, times(1)).onGlDisplay(7, SURF_W, SURF_H);
     }
 
     @Test
