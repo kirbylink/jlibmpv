@@ -36,13 +36,19 @@ import org.slf4j.LoggerFactory;
  * <p>Keys (Windows-style key names):</p>
  *
  * <ul>
- *   <li>Space — {@link MpvPlayer#togglePlay()}</li>
- *   <li>Left / Right — {@link MpvPlayer#seekRelative(double)} by 10 s</li>
- *   <li>[ / ] — {@link MpvPlayer#seekKeyframeBackward()} /
- *       {@link MpvPlayer#seekKeyframeForward()}</li>
- *   <li>, / . — {@link MpvPlayer#frameBackStep()} / {@link MpvPlayer#frameStep()}
- *   <li>Q — stop and exit ({@link MpvPlayer#close()})
- * </ul>
+* <li>Space — {@link MpvPlayer#togglePlay()}</li>
+   *   <li>Left / Right — {@link MpvPlayer#seekRelative(double)} by 10 s</li>
+   *   <li>Up / Down — {@link MpvPlayer#seekKeyframeBackward()} /
+   *       {@link MpvPlayer#seekKeyframeForward()}</li>
+   *   <li>, / . — {@link MpvPlayer#frameBackStep()} / {@link MpvPlayer#frameStep()}
+   *   <li>Q — stop and exit ({@link MpvPlayer#close()})
+   * </ul>
+   *
+   * <p>All keys are arrow, space and letter keys that sit on the same
+   * physical keys of QWERTY, QWERTZ and AZERTY layouts, so the bindings
+   * work without re-mapping on international keyboards. The frame-step
+   * keys use {@code COMMA}/{@code PERIOD}, which are unshifted on both
+   * layouts.</p>
  *
  * <p>The status bar at the bottom is fed by the player's
  * {@link MpvPlayer.TimeListener time}, {@link MpvPlayer.DurationListener
@@ -144,8 +150,8 @@ public final class InteractivePlayer {
     bind(im, am, "SPACE", "toggle", player::togglePlay);
     bind(im, am, "LEFT", "seek-back", () -> player.seekRelative(-10));
     bind(im, am, "RIGHT", "seek-forward", () -> player.seekRelative(10));
-    bind(im, am, "BRACKETLEFT", "keyframe-back", player::seekKeyframeBackward);
-    bind(im, am, "BRACKETRIGHT", "keyframe-forward", player::seekKeyframeForward);
+    bind(im, am, "UP", "keyframe-back", player::seekKeyframeBackward);
+    bind(im, am, "DOWN", "keyframe-forward", player::seekKeyframeForward);
     bind(im, am, "COMMA", "frame-back", player::frameBackStep);
     bind(im, am, "PERIOD", "frame-forward", player::frameStep);
     bind(

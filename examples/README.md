@@ -81,9 +81,13 @@ Notes:
 |---|---|---|
 | Space | play / pause | `togglePlay()` |
 | Left / Right | seek 10 s back / forward | `seekRelative(-10)` / `seekRelative(10)` |
-| [ / ] | keyframe back / forward | `seekKeyframeBackward()` / `seekKeyframeForward()` |
+| Up / Down | keyframe back / forward | `seekKeyframeBackward()` / `seekKeyframeForward()` |
 | , / . | step one frame back / forward | `frameBackStep()` / `frameStep()` |
 | Q | stop and exit | `close()` |
+
+All keys sit on the same physical keys of QWERTY, QWERTZ and AZERTY
+layouts (arrows, space, comma, period, letter Q), so the bindings work
+without re-mapping on international keyboards.
 
 For a production-grade integration of the same API (cutlist / EDL driven
 playback, manual cut workflow) see the OTR-Verwaltung project.
