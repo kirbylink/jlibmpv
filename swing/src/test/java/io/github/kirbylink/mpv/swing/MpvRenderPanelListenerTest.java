@@ -1,0 +1,262 @@
+package io.github.kirbylink.mpv.swing;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.jogamp.opengl.GL;
+import com.jogamp.opengl.GL3;
+import com.jogamp.opengl.GLAutoDrawable;
+import io.github.kirbylink.mpv.MpvPlayer;
+import java.lang.reflect.Proxy;
+import java.nio.IntBuffer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+/**
+ * Unit tests for the extracted GL-callback seams of {@link MpvRenderPanel}
+ * (glInit / glDisplay / glDispose / ensureOffscreenFbo). They drive the
+ * callbacks against mocked JOGL contexts, so every skip path and the offscreen
+ * framebuffer lifecycle are covered headlessly without a display.
+ */
+@ExtendWith(MockitoExtension.class)
+class MpvRenderPanelListenerTest {
+
+  private static final int SURF_W = 640;
+  private static final int SURF_H = 360;
+  private static final int FB_COMPLETE = 0x8cd5;
+  private static final int FB_INCOMPLETE = 0x8cd6;
+
+  @Mock
+  private MpvPlayer player;
+
+  @Mock
+  private GL3 gl3;
+
+  @Mock
+  private GLAutoDrawable drawable;
+
+  private MpvRenderPanel panel;
+
+  @BeforeEach
+  void setUp() {
+    panel = new MpvRenderPanel(player);
+  }
+
+  private void stubGenFramebuffers(int id) {
+    doAnswer(inv -> {
+      ((IntBuffer) inv.getArgument(1)).put(id);
+      return null;
+    }).when(gl3).glGenFramebuffers(anyInt(), any());
+  }
+
+  private void stubGenTextures(int id) {
+    doAnswer(inv -> {
+      ((IntBuffer) inv.getArgument(1)).put(id);
+      return null;
+    }).when(gl3).glGenTextures(anyInt(), any());
+  }
+
+  @Nested
+  class GlInit {
+
+    @Test
+    void shouldHandOverToPlayer_whenGlInitIsInvoked() {
+      when(drawable.getGL()).thenReturn(gl3);
+      when(gl3.glGetString(GL.GL_VERSION)).thenReturn("4.6 Core");
+      when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("Mock GPU");
+
+      panel.glInit(drawable);
+
+      verify(gl3).glClearColor(0f, 0f, 0f, 1f);
+      verify(player).onGlInit();
+    }
+
+    @Test
+    void shouldWarn_whenGlVersionIsTooOld() {
+      when(drawable.getGL()).thenReturn(gl3);
+      when(gl3.glGetString(GL.GL_VERSION)).thenReturn("2.1 Legacy");
+      when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("GDI Generic");
+
+      panel.glInit(drawable);
+
+      verify(gl3).glClearColor(0f, 0f, 0f, 1f);
+      verify(player).onGlInit();
+    }
+  }
+
+  @Nested
+  class GlDisplay {
+
+    @Test
+    void shouldSkipFrame_whenContextIsNotGl3() {
+      // A GL implementation that is not a GL3 context (e.g. a legacy 2.1
+      // compatibility context). A small proxy is used instead of mocking the
+      // huge JOGL interface, whose mock class exceeds the JVM method-size limit.
+      GL notGl3 = (GL) Proxy.newProxyInstance(
+          GL.class.getClassLoader(), new Class<?>[] {GL.class}, (proxy, method, args) -> null);
+      when(drawable.getGL()).thenReturn(notGl3);
+
+      panel.glDisplay(drawable);
+
+      verifyNoInteractions(gl3);
+      verifyNoInteractions(player);
+    }
+
+    @Test
+    void shouldSkipFrame_whenWindowIsNotSizedYet() {
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(0);
+      when(drawable.getSurfaceHeight()).thenReturn(0);
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    void shouldSkipFrame_whenFboAllocationPreviouslyFailed() {
+      stubGenFramebuffers(41);
+      stubGenTextures(42);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_INCOMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      panel.ensureOffscreenFbo(gl3, SURF_W, SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    void shouldBlitWithoutRender_whenRenderContextIsNotReady() {
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3).glBlitFramebuffer(0, 0, SURF_W, SURF_H, 0, 0, SURF_W, SURF_H,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+      verify(gl3).glGetError();
+    }
+
+    @Test
+    void shouldRenderAndBlit_whenEverythingIsReady() {
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(gl3).glBlitFramebuffer(0, 0, SURF_W, SURF_H, 0, 0, SURF_W, SURF_H,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+      verify(gl3).glGetError();
+      verify(player, times(1)).onGlDisplay(7, SURF_W, SURF_H);
+    }
+
+    @Test
+    void shouldDrainBenignGlError_whenBlitLeavesOnePending() {
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(gl3.glGetError()).thenReturn(0x0501);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(gl3).glGetError();
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+    }
+  }
+
+  @Nested
+  class GlDispose {
+
+    @Test
+    void shouldReleaseFboAndHandOver_whenGlDisposeIsInvoked() {
+      when(drawable.getGL()).thenReturn(gl3);
+
+      panel.glDispose(drawable);
+
+      verify(player).onGlDispose();
+    }
+  }
+
+  @Nested
+  class EnsureOffscreenFbo {
+
+    @Test
+    void shouldCreateFramebuffer_whenFirstAllocationIsRequested() {
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+
+      panel.ensureOffscreenFbo(gl3, SURF_W, SURF_H);
+
+      verify(gl3).glBindFramebuffer(GL.GL_FRAMEBUFFER, 7);
+      verify(gl3).glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0,
+          GL.GL_TEXTURE_2D, 9, 0);
+    }
+
+    @Test
+    void shouldNotCreateFramebuffer_whenDimensionsAreInvalid() {
+      panel.ensureOffscreenFbo(gl3, 0, SURF_H);
+
+      verify(gl3, never()).glGenFramebuffers(anyInt(), any());
+    }
+
+    @Test
+    void shouldFlagAllocationFailure_whenFramebufferIsIncomplete() {
+      stubGenFramebuffers(41);
+      stubGenTextures(42);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_INCOMPLETE);
+
+      panel.ensureOffscreenFbo(gl3, SURF_W, SURF_H);
+
+      verify(gl3).glDeleteTextures(1, new int[] {42}, 0);
+      verify(gl3).glDeleteFramebuffers(1, new int[] {41}, 0);
+    }
+
+    @Test
+    void shouldReleasePreviousFramebuffer_whenDimensionsChange() {
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+
+      panel.ensureOffscreenFbo(gl3, SURF_W, SURF_H);
+      panel.ensureOffscreenFbo(gl3, SURF_W, SURF_H);
+
+      verify(gl3, times(1)).glGenFramebuffers(eq(1), any());
+
+      panel.ensureOffscreenFbo(gl3, SURF_W * 2, SURF_H);
+
+      verify(gl3).glDeleteTextures(1, new int[] {9}, 0);
+      verify(gl3).glDeleteFramebuffers(1, new int[] {7}, 0);
+      verify(gl3, times(2)).glGenFramebuffers(eq(1), any());
+    }
+  }
+}

@@ -293,7 +293,7 @@ class MpvPlayerTest {
     stubWaitEvent();
     player.initialize();
 
-    player.onGlDisplay(640, 480);
+    player.onGlDisplay(0, 640, 480);
 
     verify(mpv, never()).mpv_render_context_render(any(), any());
   }
@@ -307,9 +307,33 @@ class MpvPlayerTest {
     player.initialize();
     player.onGlInit();
 
-    player.onGlDisplay(640, 480);
+    player.onGlDisplay(0, 640, 480);
 
     verify(mpv).mpv_render_context_render(eq(renderCtx), any());
+  }
+
+  @Test
+  void shouldPassGivenFboIdToRenderCall_whenOnGlDisplay() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    AtomicInteger fboId = new AtomicInteger(-1);
+    when(mpv.mpv_render_context_render(any(), any()))
+        .thenAnswer(invocation -> {
+          Pointer params = invocation.getArgument(1);
+          Pointer fboPtr = params.getPointer(8);
+          io.github.kirbylink.mpv.jna.OpenGLFbo fbo =
+              com.sun.jna.Structure.newInstance(io.github.kirbylink.mpv.jna.OpenGLFbo.class, fboPtr);
+          fbo.read();
+          fboId.set(fbo.fbo);
+          return 0;
+        });
+    player.initialize();
+    player.onGlInit();
+
+    player.onGlDisplay(7, 640, 480);
+
+    assertThat(fboId.get()).isEqualTo(7);
   }
 
   @Test
@@ -855,7 +879,7 @@ class MpvPlayerTest {
     player.onGlInit();
     renderResult.set(-1);
 
-    player.onGlDisplay(640, 480);
+    player.onGlDisplay(0, 640, 480);
 
     verify(mpv).mpv_render_context_render(eq(renderCtx), any());
   }

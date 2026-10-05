@@ -75,7 +75,7 @@ class MpvRenderPanelIT {
     });
 
     verify(player, timeout(GL_TIMEOUT_MS)).onGlInit();
-    verify(player, timeout(GL_TIMEOUT_MS).atLeastOnce()).onGlDisplay(anyInt(), anyInt());
+    verify(player, timeout(GL_TIMEOUT_MS).atLeastOnce()).onGlDisplay(anyInt(), anyInt(), anyInt());
 
     EventQueue.invokeAndWait(() -> {
       frame.setVisible(false);
