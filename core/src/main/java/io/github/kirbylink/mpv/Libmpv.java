@@ -159,22 +159,41 @@ public interface Libmpv extends com.sun.jna.Library {
   // ---------------------------------------------------------------------
 
   /**
-   * Loads libmpv from the given absolute path (or via the OS default loader if
-   * the path is null or empty). Must be called before any other method.
+   * Loads libmpv from the given load key. A key containing a path separator is
+   * treated as a path to a shared library file; a key without separators (for
+   * example the plain name reported by {@code OsDefaultLocator}) is passed to
+   * JNA, which expands it to the OS-specific library and resolves it via the
+   * platform library search path. A null or empty key uses the OS default
+   * lookup with the plain name {@code "mpv"}. Must be called before any other
+   * method.
    *
-   * @param absolutePath absolute path to the libmpv shared library, or null/empty for the OS default lookup
+   * @param loadKey path to the libmpv shared library or plain JNA library name, or null/empty for the OS default lookup
    * @return the loaded binding
    * @throws IllegalStateException if a path was given but the file does not exist
    */
-  static Libmpv load(String absolutePath) {
-    if (absolutePath == null || absolutePath.isEmpty()) {
+  static Libmpv load(String loadKey) {
+    if (loadKey == null || loadKey.isEmpty()) {
       return Native.load("mpv", Libmpv.class);
     }
-    File f = new File(absolutePath);
+    if (isPlainLibraryName(loadKey)) {
+      return Native.load(loadKey, Libmpv.class);
+    }
+    File f = new File(loadKey);
     if (!f.exists()) {
       throw new IllegalStateException("libmpv not found at: " + f.getAbsolutePath());
     }
     return Native.load(f.getAbsolutePath(), Libmpv.class);
+  }
+
+  /**
+   * Reports whether the load key is a plain JNA library name rather than a
+   * path, based on the absence of any path separator.
+   *
+   * @param loadKey the load key to inspect
+   * @return true if the key contains no path separator
+   */
+  private static boolean isPlainLibraryName(String loadKey) {
+    return !loadKey.contains("/") && !loadKey.contains("\\");
   }
 
   /** C runtime: setlocale() returns the previous locale string (char*), NULL on failure. */

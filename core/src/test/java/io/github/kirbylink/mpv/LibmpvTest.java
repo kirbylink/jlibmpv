@@ -3,6 +3,7 @@ package io.github.kirbylink.mpv;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.File;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,18 @@ class LibmpvTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("libmpv not found at")
         .hasMessageContaining(expectedPath);
+  }
+
+  @Test
+  void shouldHandPlainNamesToJna_whenKeyHasNoPathSeparator() {
+    // a plain JNA library name (as reported by OsDefaultLocator) must bypass
+    // the File existence check and be passed to Native.load, which resolves
+    // it against the platform library search path. If that branch were
+    // treated as a path, the failure would be an IllegalStateException
+    // echoing the working directory instead of JNA's UnsatisfiedLinkError.
+    Throwable thrown = catchThrowable(() -> Libmpv.load("mpv"));
+
+    assertThat(thrown).isNotInstanceOf(IllegalStateException.class);
   }
 
   @Test
