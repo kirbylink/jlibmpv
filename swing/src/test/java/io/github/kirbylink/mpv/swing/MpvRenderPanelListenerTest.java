@@ -1,5 +1,6 @@
 package io.github.kirbylink.mpv.swing;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -47,10 +48,19 @@ class MpvRenderPanelListenerTest {
   private GLAutoDrawable drawable;
 
   private MpvRenderPanel panel;
+  private boolean startupFailureReported;
 
   @BeforeEach
   void setUp() {
-    panel = new MpvRenderPanel(player);
+    // The default onStartupFailure() would schedule System.exit() on the EDT;
+    // record the call instead so the tests can stay headless and never exit.
+    panel =
+        new MpvRenderPanel(player) {
+          @Override
+          void onStartupFailure() {
+            startupFailureReported = true;
+          }
+        };
   }
 
   private void stubGenFramebuffers(int id) {
@@ -83,7 +93,7 @@ class MpvRenderPanelListenerTest {
     }
 
     @Test
-    void shouldWarn_whenGlVersionIsTooOld() {
+    void shouldNotStartPipeline_whenGlVersionIsTooOld() {
       when(drawable.getGL()).thenReturn(gl3);
       when(gl3.glGetString(GL.GL_VERSION)).thenReturn("2.1 Legacy");
       when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("GDI Generic");
@@ -91,7 +101,25 @@ class MpvRenderPanelListenerTest {
       panel.glInit(drawable);
 
       verify(gl3).glClearColor(0f, 0f, 0f, 1f);
+      verify(player, never()).onGlInit();
+      assertThat(startupFailureReported).isTrue();
+    }
+
+    @Test
+    void shouldNotStartPipeline_whenRenderContextCreationFails() {
+      when(drawable.getGL()).thenReturn(gl3);
+      when(gl3.glGetString(GL.GL_VERSION)).thenReturn("4.6 Core");
+      when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("Mock GPU");
+      org.mockito.Mockito.doThrow(
+              new IllegalStateException("mpv_render_context_create(opengl) failed: -18"))
+          .when(player)
+          .onGlInit();
+
+      panel.glInit(drawable);
+
+      verify(gl3).glClearColor(0f, 0f, 0f, 1f);
       verify(player).onGlInit();
+      assertThat(startupFailureReported).isTrue();
     }
   }
 
