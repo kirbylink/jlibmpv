@@ -7,6 +7,9 @@ Currently included:
 
 - **`QuickStart`** — loads a media file and plays it in a small Swing window.
   Closes the window to stop the player.
+- **`InteractivePlayer`** — same, plus keyboard control over the common player
+  operations (play/pause, seek, frame step) and a status bar. Useful as a
+  quick reference for how the `MpvPlayer` API is driven.
 
 ## Requirements
 
@@ -30,7 +33,66 @@ option. If your system library is missing or too old, download the native
 libmpv build for your platform (mpv `v0.41.0`) and pass its path with
 `-Dmpv.libmpv.path`.
 
-## Running with Maven (recommended)
+## Running the fat jar (easiest)
+
+The examples module builds a self-contained fat jar containing jlibmpv, its
+dependencies (JNA, JOGL + per-platform natives, slf4j) and the examples
+themselves:
+
+```bash
+mvn -q package -Dmaven.test.skip=true -pl examples -am
+```
+
+Start it with `java -jar`. No classpath file, no local-repository lookups:
+
+```bash
+# 1) quick start (default)
+java -jar examples/target/jlibmpv-examples.jar /path/to/video.mp4
+
+# 2) software rendering (no GPU required)
+java -jar examples/target/jlibmpv-examples.jar --sw /path/to/video.mp4
+
+# 3) the interactive player (keyboard control, status bar)
+java -jar examples/target/jlibmpv-examples.jar --interactive /path/to/video.mp4
+
+# combined: interactive player with software rendering
+java -jar examples/target/jlibmpv-examples.jar --interactive --sw /path/to/video.mp4
+
+# point at an explicit library location (combined with any of the above)
+java -Dmpv.libmpv.path=/path/to/libmpv.so \
+     -jar examples/target/jlibmpv-examples.jar /path/to/video.mp4
+```
+
+Notes:
+
+- `--sw` and `--interactive` are options of the jar's entry point
+  (`io.github.kirbylink.mpv.examples.Examples`), which forwards everything
+  else to the selected example.
+- If the machine has no usable OpenGL context (VM without 3D acceleration),
+  the GL path fails with an actionable error and exits; relaunch with
+  `--sw`.
+- On Windows the JOGL OpenGL path additionally requires starting the JVM
+  with `--add-opens java.desktop/sun.awt=ALL-UNNAMED` (see
+  [Troubleshooting](#troubleshooting)).
+
+### InteractivePlayer keys
+
+| Key | Action | `MpvPlayer` method |
+|---|---|---|
+| Space | play / pause | `togglePlay()` |
+| Left / Right | seek 10 s back / forward | `seekRelative(-10)` / `seekRelative(10)` |
+| Up / Down | keyframe back / forward | `seekKeyframeBackward()` / `seekKeyframeForward()` |
+| , / . | step one frame back / forward | `frameBackStep()` / `frameStep()` |
+| Q | stop and exit | `close()` |
+
+All keys sit on the same physical keys of QWERTY, QWERTZ and AZERTY
+layouts (arrows, space, comma, period, letter Q), so the bindings work
+without re-mapping on international keyboards.
+
+For a production-grade integration of the same API (cutlist / EDL driven
+playback, manual cut workflow) see the OTR-Verwaltung project.
+
+## Running with Maven
 
 Run from the **repository root**. The examples module depends on the other
 modules, so install them once first (and again after you changed jlibmpv
