@@ -91,9 +91,7 @@ public final class GlProcResolver {
    */
   static GlProcResolver resolverFor(String osName) {
     String os = osName == null ? "" : osName.toLowerCase();
-    String fallbackLib = os.contains("win") ? LIB_OPENGL32
-        : os.contains("mac") ? LIB_OPENGL_FRAMEWORK
-            : LIB_GL;
+    String fallbackLib = fallbackGlLibrary(os);
     try {
       if (os.contains("win")) {
         LibGlWin libGlWin = Native.load(LIB_OPENGL32, LibGlWin.class);
@@ -110,6 +108,24 @@ public final class GlProcResolver {
       log.warn("Failed to load GL proc resolver: {}", t);
       return new GlProcResolver(name -> null, fallbackLib);
     }
+  }
+
+  /**
+   * The GL library a plain symbol lookup falls back to for the given
+   * {@code os.name}: opengl32 on Windows, the OpenGL framework on macOS, and
+   * libGL elsewhere.
+   *
+   * @param os the lower-cased {@code os.name} (or an empty string)
+   * @return the GL library name for the given operating system
+   */
+  private static String fallbackGlLibrary(String os) {
+    if (os.contains("win")) {
+      return LIB_OPENGL32;
+    }
+    if (os.contains("mac")) {
+      return LIB_OPENGL_FRAMEWORK;
+    }
+    return LIB_GL;
   }
 
   /**

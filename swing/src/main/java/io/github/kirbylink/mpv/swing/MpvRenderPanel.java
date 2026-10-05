@@ -87,85 +87,117 @@ public class MpvRenderPanel extends JPanel {
     canvas.addGLEventListener(new GLEventListener() {
       @Override
       public void init(GLAutoDrawable drawable) {
-        // getGL() (not getGL2()) works across both compatibility and core
-        // profiles; a core profile has no GL2 implementation.
-        GL gl = drawable.getGL();
-        String version = gl.glGetString(GL.GL_VERSION);
-        String renderer = gl.glGetString(GL.GL_RENDERER);
-        log.debug("GL context: {} | {}", version, renderer);
-        if (glMajorVersion(version) < MPV_MIN_GL_MAJOR) {
-          log.warn(
-              "OpenGL too old for hardware video: negotiated {} ({}) but libmpv "
-                  + "needs OpenGL 3.0+. Video will not render; audio still plays."
-                  + " If this is a virtual machine, enable 3D acceleration / GPU"
-                  + " passthrough. On a dual-GPU Mac, select the dedicated GPU"
-                  + " (System Preferences > Battery > Options). As a fallback"
-                  + " without a capable GPU, relaunch with --sw (software"
-                  + " rendering).",
-              version, renderer);
-        }
-        gl.glClearColor(0f, 0f, 0f, 1f);
-        player.onGlInit();
+        glInit(drawable);
       }
 
       @Override
       public void dispose(GLAutoDrawable drawable) {
-        // Native teardown runs HERE, on the GL thread (the render context's
-        // owner). Freeing the render context from any other thread corrupts
-        // the GL state.
-        releaseOffscreenFbo(drawable.getGL());
-        player.onGlDispose();
+        glDispose(drawable);
       }
 
       @Override
       public void display(GLAutoDrawable drawable) {
-        // mpv needs a 3.0+ context; if JOGL could only provide an older
-        // context there is nothing mpv can render into, so skip the frame.
-        if (!(drawable.getGL() instanceof GL3)) {
-          return;
-        }
-        GL3 gl = (GL3) drawable.getGL();
-        if (fboAllocationFailed) {
-          return;
-        }
-        int w = drawable.getSurfaceWidth();
-        int h = drawable.getSurfaceHeight();
-        if (w <= 0 || h <= 0) {
-          return; // window not sized yet; nothing to render into
-        }
-        ensureOffscreenFbo(gl, w, h);
-        if (offscreenFbo == 0) {
-          return; // allocation failed; error already logged once
-        }
-        if (player.isRenderCtxReady()) {
-          player.onGlDisplay(offscreenFbo, w, h);
-        }
-        // Present: copy the rendered frame into the window. Only the color
-        // buffer is blitted — the window's default framebuffer may have no
-        // depth/stencil attachments, which a depth-inclusive blit would
-        // reject.
-        gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, offscreenFbo);
-        gl.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, 0);
-        gl.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
-        gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, 0);
-        // The blit into the window's default framebuffer can leave a pending
-        // GL error (e.g. on the first frame, before the window backbuffer is
-        // fully allocated). mpv only drains its errors after its own texture
-        // operations, so a blit error would surface there with a misleading
-        // "after creating texture" log line; consume it here instead.
-        if (gl.glGetError() != GL.GL_NO_ERROR) {
-          log.debug("Drained a benign GL error after blitting into the window");
-        }
+        glDisplay(drawable);
       }
 
       @Override
       public void reshape(GLAutoDrawable drawable, int x, int y, int w, int h) {
-        // Nothing to do: display() re-creates the offscreen FBO on resize.
+        // Nothing to do: glDisplay() re-creates the offscreen FBO on resize.
       }
     });
     add(canvas, BorderLayout.CENTER);
     redrawTimer = new Timer(REDRAW_MS, e -> canvas.display());
     redrawTimer.start();
+  }
+
+  /**
+   * GL {@code init} callback: logs the negotiated context, warns when it is
+   * too old for libmpv's render API, and hands over to the player. Runs on the
+   * owning GL thread.
+   *
+   * @param drawable the canvas whose context has just been created
+   */
+  void glInit(GLAutoDrawable drawable) {
+    // getGL() (not getGL2()) works across both compatibility and core
+    // profiles; a core profile has no GL2 implementation.
+    GL gl = drawable.getGL();
+    String version = gl.glGetString(GL.GL_VERSION);
+    String renderer = gl.glGetString(GL.GL_RENDERER);
+    log.debug("GL context: {} | {}", version, renderer);
+    if (glMajorVersion(version) < MPV_MIN_GL_MAJOR) {
+      log.warn(
+          "OpenGL too old for hardware video: negotiated {} ({}) but libmpv "
+              + "needs OpenGL 3.0+. Video will not render; audio still plays."
+              + " If this is a virtual machine, enable 3D acceleration / GPU"
+              + " passthrough. On a dual-GPU Mac, select the dedicated GPU"
+              + " (System Preferences > Battery > Options). As a fallback"
+              + " without a capable GPU, relaunch with --sw (software"
+              + " rendering).",
+          version, renderer);
+    }
+    gl.glClearColor(0f, 0f, 0f, 1f);
+    player.onGlInit();
+  }
+
+  /**
+   * GL {@code dispose} callback: releases the offscreen framebuffer and hands
+   * over to the player, which frees its render context. Runs on the owning GL
+   * thread — freeing the render context from any other thread corrupts the GL
+   * state.
+   *
+   * @param drawable the canvas whose context is about to be destroyed
+   */
+  void glDispose(GLAutoDrawable drawable) {
+    releaseOffscreenFbo(drawable.getGL());
+    player.onGlDispose();
+  }
+
+  /**
+   * GL {@code display} callback: renders one frame. Skips when the context is
+   * too old, the window is not sized yet, or FBO allocation failed; otherwise
+   * renders via the player into the offscreen framebuffer and blits it into
+   * the window. Runs on the owning GL thread.
+   *
+   * @param drawable the canvas being redrawn
+   */
+  void glDisplay(GLAutoDrawable drawable) {
+    // mpv needs a 3.0+ context; if JOGL could only provide an older
+    // context there is nothing mpv can render into, so skip the frame.
+    if (!(drawable.getGL() instanceof GL3)) {
+      return;
+    }
+    GL3 gl = (GL3) drawable.getGL();
+    if (fboAllocationFailed) {
+      return;
+    }
+    int w = drawable.getSurfaceWidth();
+    int h = drawable.getSurfaceHeight();
+    if (w <= 0 || h <= 0) {
+      return; // window not sized yet; nothing to render into
+    }
+    ensureOffscreenFbo(gl, w, h);
+    if (offscreenFbo == 0) {
+      return; // allocation failed; error already logged once
+    }
+    if (player.isRenderCtxReady()) {
+      player.onGlDisplay(offscreenFbo, w, h);
+    }
+    // Present: copy the rendered frame into the window. Only the color
+    // buffer is blitted — the window's default framebuffer may have no
+    // depth/stencil attachments, which a depth-inclusive blit would
+    // reject.
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, offscreenFbo);
+    gl.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, 0);
+    gl.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, 0);
+    // The blit into the window's default framebuffer can leave a pending
+    // GL error (e.g. on the first frame, before the window backbuffer is
+    // fully allocated). mpv only drains its errors after its own texture
+    // operations, so a blit error would surface there with a misleading
+    // "after creating texture" log line; consume it here instead.
+    if (gl.glGetError() != GL.GL_NO_ERROR) {
+      log.debug("Drained a benign GL error after blitting into the window");
+    }
   }
 
   /**
@@ -205,7 +237,7 @@ public class MpvRenderPanel extends JPanel {
    * @param width the desired width in pixels
    * @param height the desired height in pixels
    */
-  private void ensureOffscreenFbo(GL gl, int width, int height) {
+  void ensureOffscreenFbo(GL gl, int width, int height) {
     if (offscreenFbo != 0 && width == offscreenWidth && height == offscreenHeight) {
       return;
     }

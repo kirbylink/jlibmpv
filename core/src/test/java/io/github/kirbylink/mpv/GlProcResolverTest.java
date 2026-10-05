@@ -2,6 +2,7 @@ package io.github.kirbylink.mpv;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -9,11 +10,13 @@ import static org.mockito.Mockito.when;
 
 import com.sun.jna.Function;
 import com.sun.jna.Memory;
+import com.sun.jna.Native;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 /**
  * Unit tests for {@link GlProcResolver} against a mocked proc lookup and a
@@ -97,5 +100,56 @@ class GlProcResolverTest {
 
     assertThat(resolver).isNotNull();
     assertThatNoException().isThrownBy(() -> resolver.resolve("definitely-not-a-gl-symbol"));
+  }
+
+  @Test
+  void shouldUseWglResolver_whenOsNameIsWindows() {
+    try (MockedStatic<Native> mocked = mockStatic(Native.class)) {
+      GlProcResolver.LibGlWin libGlWin = Mockito.mock(GlProcResolver.LibGlWin.class);
+      when(libGlWin.wglGetProcAddress("glViewport")).thenReturn(new Memory(4));
+      mocked.when(() -> Native.load(anyString(), any(Class.class))).thenReturn(libGlWin);
+
+      GlProcResolver resolver = GlProcResolver.resolverFor("Windows 10");
+
+      assertThat(resolver.resolve("glViewport")).isNotNull();
+    }
+  }
+
+  @Test
+  void shouldUseGlXResolver_whenOsNameIsLinux() {
+    try (MockedStatic<Native> mocked = mockStatic(Native.class)) {
+      GlProcResolver.LibGl libGl = Mockito.mock(GlProcResolver.LibGl.class);
+      when(libGl.glXGetProcAddressARB("glViewport")).thenReturn(new Memory(4));
+      mocked.when(() -> Native.load(anyString(), any(Class.class))).thenReturn(libGl);
+
+      GlProcResolver resolver = GlProcResolver.resolverFor("Linux");
+
+      assertThat(resolver.resolve("glViewport")).isNotNull();
+    }
+  }
+
+  @Test
+  void shouldFallBackToPlainLookup_whenPlatformResolverLibraryIsMissing() {
+    try (MockedStatic<Native> nativeMocked = mockStatic(Native.class);
+        MockedStatic<NativeLibrary> libraryMocked = mockStatic(NativeLibrary.class)) {
+      nativeMocked.when(() -> Native.load(anyString(), any(Class.class)))
+          .thenThrow(new UnsatisfiedLinkError("no GL lib"));
+      libraryMocked.when(() -> NativeLibrary.getInstance(anyString()))
+          .thenThrow(new UnsatisfiedLinkError("no GL lib"));
+
+      GlProcResolver resolver = GlProcResolver.resolverFor("Linux");
+
+      assertThat(resolver.resolve("glViewport")).isNull();
+    }
+  }
+
+  @Test
+  void shouldCreateResolver_whenOsNameIsNull() {
+    // A null os.name is treated as an unknown (non-Windows, non-macOS) OS and
+    // therefore takes the libGL path; either the library loads or the resolver
+    // degrades to a plain lookup — in both cases a resolver is produced.
+    GlProcResolver resolver = GlProcResolver.resolverFor(null);
+
+    assertThat(resolver).isNotNull();
   }
 }
