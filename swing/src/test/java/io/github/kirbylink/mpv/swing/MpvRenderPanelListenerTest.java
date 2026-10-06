@@ -17,6 +17,7 @@ import com.jogamp.opengl.GLAutoDrawable;
 import io.github.kirbylink.mpv.MpvPlayer;
 import java.lang.reflect.Proxy;
 import java.nio.IntBuffer;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -52,12 +53,13 @@ class MpvRenderPanelListenerTest {
 
   @BeforeEach
   void setUp() {
-    // The default onStartupFailure() would schedule System.exit() on the EDT;
-    // record the call instead so the tests can stay headless and never exit.
+    // The real onStartupFailure() runs for full coverage, but its terminal
+    // System.exit() is stubbed via the exit() seam so the tests stay headless
+    // and never kill the test JVM.
     panel =
         new MpvRenderPanel(player) {
           @Override
-          void onStartupFailure() {
+          void exit() {
             startupFailureReported = true;
           }
         };
@@ -75,6 +77,18 @@ class MpvRenderPanelListenerTest {
       ((IntBuffer) inv.getArgument(1)).put(id);
       return null;
     }).when(gl3).glGenTextures(anyInt(), any());
+  }
+
+  /**
+   * Runs the EDT task scheduled by {@link MpvRenderPanel#onStartupFailure()}
+   * so its {@code exit()} seam fires synchronously before the assertion.
+   */
+  private void flushStartupFailure() {
+    try {
+      SwingUtilities.invokeAndWait(() -> {});
+    } catch (Exception e) {
+      throw new AssertionError("Could not flush the event dispatch thread", e);
+    }
   }
 
   @Nested
@@ -99,6 +113,7 @@ class MpvRenderPanelListenerTest {
       when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("GDI Generic");
 
       panel.glInit(drawable);
+      flushStartupFailure();
 
       verify(gl3).glClearColor(0f, 0f, 0f, 1f);
       verify(player, never()).onGlInit();
@@ -116,6 +131,7 @@ class MpvRenderPanelListenerTest {
           .onGlInit();
 
       panel.glInit(drawable);
+      flushStartupFailure();
 
       verify(gl3).glClearColor(0f, 0f, 0f, 1f);
       verify(player).onGlInit();

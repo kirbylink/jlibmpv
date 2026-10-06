@@ -159,8 +159,17 @@ public class MpvRenderPanel extends JPanel {
     javax.swing.SwingUtilities.invokeLater(
         () -> {
           log.warn("The video pipeline could not be started; exiting");
-          System.exit(1);
+          exit();
         });
+  }
+
+  /**
+   * Terminates the JVM with a non-zero exit code. Split out as a separate seam
+   * so that {@link #onStartupFailure()} can be exercised in tests without
+   * actually killing the test JVM.
+   */
+  void exit() {
+    System.exit(1);
   }
 
   /**
