@@ -123,20 +123,53 @@ public class MpvRenderPanel extends JPanel {
     GL gl = drawable.getGL();
     String version = gl.glGetString(GL.GL_VERSION);
     String renderer = gl.glGetString(GL.GL_RENDERER);
-    log.debug("GL context: {} | {}", version, renderer);
+    log.info("GL context: {} | {}", version, renderer);
     if (glMajorVersion(version) < MPV_MIN_GL_MAJOR) {
-      log.warn(
+      log.error(
           "OpenGL too old for hardware video: negotiated {} ({}) but libmpv "
-              + "needs OpenGL 3.0+. Video will not render; audio still plays."
-              + " If this is a virtual machine, enable 3D acceleration / GPU"
-              + " passthrough. On a dual-GPU Mac, select the dedicated GPU"
-              + " (System Preferences > Battery > Options). As a fallback"
-              + " without a capable GPU, relaunch with --sw (software"
-              + " rendering).",
+              + "needs OpenGL 3.0+; the video will remain a black window and"
+              + " the player will shut down. If this is a virtual machine,"
+              + " enable 3D acceleration / GPU passthrough. On a dual-GPU Mac,"
+              + " select the dedicated GPU (System Preferences > Battery >"
+              + " Options). For a machine without a capable GPU, relaunch with"
+              + " --sw (software rendering).",
           version, renderer);
+      gl.glClearColor(0f, 0f, 0f, 1f);
+      onStartupFailure();
+      return;
     }
-    gl.glClearColor(0f, 0f, 0f, 1f);
-    player.onGlInit();
+    try {
+      gl.glClearColor(0f, 0f, 0f, 1f);
+      player.onGlInit();
+    } catch (RuntimeException e) {
+      // The GL thread has no uncaught exception handler, so a thrown
+      // exception would print a raw stack trace to stderr and leave the
+      // player half initialized. Log it properly and shut down instead.
+      log.error("Failed to start the video pipeline: {}", e.getMessage(), e);
+      onStartupFailure();
+    }
+  }
+
+  /**
+   * Reacts to a video pipeline that could not be started, from the GL thread.
+   * The default implementation closes the application: the exit is scheduled
+   * on the event dispatch thread, where application-level shutdown may run.
+   */
+  void onStartupFailure() {
+    javax.swing.SwingUtilities.invokeLater(
+        () -> {
+          log.warn("The video pipeline could not be started; exiting");
+          exit();
+        });
+  }
+
+  /**
+   * Terminates the JVM with a non-zero exit code. Split out as a separate seam
+   * so that {@link #onStartupFailure()} can be exercised in tests without
+   * actually killing the test JVM.
+   */
+  void exit() {
+    System.exit(1);
   }
 
   /**

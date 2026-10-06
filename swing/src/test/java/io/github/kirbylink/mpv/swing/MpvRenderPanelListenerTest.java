@@ -1,5 +1,6 @@
 package io.github.kirbylink.mpv.swing;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -16,6 +17,7 @@ import com.jogamp.opengl.GLAutoDrawable;
 import io.github.kirbylink.mpv.MpvPlayer;
 import java.lang.reflect.Proxy;
 import java.nio.IntBuffer;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -47,10 +49,20 @@ class MpvRenderPanelListenerTest {
   private GLAutoDrawable drawable;
 
   private MpvRenderPanel panel;
+  private boolean startupFailureReported;
 
   @BeforeEach
   void setUp() {
-    panel = new MpvRenderPanel(player);
+    // The real onStartupFailure() runs for full coverage, but its terminal
+    // System.exit() is stubbed via the exit() seam so the tests stay headless
+    // and never kill the test JVM.
+    panel =
+        new MpvRenderPanel(player) {
+          @Override
+          void exit() {
+            startupFailureReported = true;
+          }
+        };
   }
 
   private void stubGenFramebuffers(int id) {
@@ -65,6 +77,18 @@ class MpvRenderPanelListenerTest {
       ((IntBuffer) inv.getArgument(1)).put(id);
       return null;
     }).when(gl3).glGenTextures(anyInt(), any());
+  }
+
+  /**
+   * Runs the EDT task scheduled by {@link MpvRenderPanel#onStartupFailure()}
+   * so its {@code exit()} seam fires synchronously before the assertion.
+   */
+  private void flushStartupFailure() {
+    try {
+      SwingUtilities.invokeAndWait(() -> {});
+    } catch (Exception e) {
+      throw new AssertionError("Could not flush the event dispatch thread", e);
+    }
   }
 
   @Nested
@@ -83,15 +107,35 @@ class MpvRenderPanelListenerTest {
     }
 
     @Test
-    void shouldWarn_whenGlVersionIsTooOld() {
+    void shouldNotStartPipeline_whenGlVersionIsTooOld() {
       when(drawable.getGL()).thenReturn(gl3);
       when(gl3.glGetString(GL.GL_VERSION)).thenReturn("2.1 Legacy");
       when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("GDI Generic");
 
       panel.glInit(drawable);
+      flushStartupFailure();
+
+      verify(gl3).glClearColor(0f, 0f, 0f, 1f);
+      verify(player, never()).onGlInit();
+      assertThat(startupFailureReported).isTrue();
+    }
+
+    @Test
+    void shouldNotStartPipeline_whenRenderContextCreationFails() {
+      when(drawable.getGL()).thenReturn(gl3);
+      when(gl3.glGetString(GL.GL_VERSION)).thenReturn("4.6 Core");
+      when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("Mock GPU");
+      org.mockito.Mockito.doThrow(
+              new IllegalStateException("mpv_render_context_create(opengl) failed: -18"))
+          .when(player)
+          .onGlInit();
+
+      panel.glInit(drawable);
+      flushStartupFailure();
 
       verify(gl3).glClearColor(0f, 0f, 0f, 1f);
       verify(player).onGlInit();
+      assertThat(startupFailureReported).isTrue();
     }
   }
 
