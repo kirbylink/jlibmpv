@@ -35,11 +35,25 @@ The library locates the native library through a `MpvLibraryLocator` (see the co
 Javadoc). Out of the box it checks:
 
 1. the system property `-Dmpv.libmpv.path=/path/to/libmpv`,
-2. the default platform locations (e.g. `libmpv.so` / `mpv.dll` / `libmpv.dylib`).
+2. a `libmpv` bundled on the classpath (native classifier jars, see `ClasspathNativeLocator`),
+3. the default platform locations (e.g. `libmpv.so` / `mpv.dll` / `libmpv.dylib`).
 
 On Linux a package manager usually suffices (`apt install libmpv1`), on macOS
-`brew install mpv`. For Windows / no-GPU setups see the `mpv-natives` companion project
-(self-built `libmpv` release binaries).
+`brew install mpv`.
+
+Alternatively, the opt-in `RemoteNativeLocator` downloads a self-built,
+self-contained `libmpv` from the [`mpv-natives`](https://github.com/kirbylink/mpv-natives)
+releases (pinned to the same mpv version the bindings are validated against),
+verifies its SHA-256 against the release `checksums.txt`, and caches it under
+`~/.jlibmpv/natives-remote/<version>/` — no download or checksum on subsequent
+starts. It is **not** part of the default chain, so `MpvPlayer.create()` never
+touches the network:
+
+```java
+var player = MpvPlayer.create(new RemoteNativeLocator()); // pinned version
+// or an explicit mpv version:
+var player = MpvPlayer.create(new RemoteNativeLocator("0.41.0"));
+```
 
 ## Usage (in-process player + Swing)
 
