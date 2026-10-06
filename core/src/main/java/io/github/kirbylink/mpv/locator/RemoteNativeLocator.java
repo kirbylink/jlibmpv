@@ -1,20 +1,10 @@
 package io.github.kirbylink.mpv.locator;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.net.HttpURLConnection;
-import java.net.URI;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Locates {@code libmpv} from a {@code mpv-natives} GitHub release.
@@ -28,8 +18,7 @@ import java.util.Set;
  *
  * <p>Cache layout: {@code ~/.jlibmpv/natives-remote/<version>/<asset>}. A
  * cached file is reused as-is without re-downloading or re-verifying; the
- * checksum is checked exactly once, when the file is first downloaded. On
- * POSIX systems the cache directory is created with owner-only permissions.</p>
+ * checksum is checked exactly once, when the file is first downloaded.</p>
  *
  * <p>This locator is opt-in: it is <em>not</em> part of the default locator
  * chain, so {@code MpvPlayer.create()} never triggers a download. Pass it
@@ -45,6 +34,12 @@ import java.util.Set;
  * (older, possibly incompatible) system library by the next locator in the
  * chain. A platform for which the release ships no asset reports an empty
  * result so the chain can fall through.</p>
+ *
+ * <p>All file-system and network access goes through the {@link CacheStore}
+ * and {@link Fetcher} seams; the production implementations
+ * ({@link FilesCacheStore}, {@link HttpFetcher}) are thin and deliberately
+ * untested here — the HTTP download is treated as a given, exactly like a
+ * system library resolved from the platform path.</p>
  */
 public final class RemoteNativeLocator implements MpvLibraryLocator {
 
@@ -57,11 +52,9 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
 
   private static final String BASE_URL = "https://github.com/kirbylink/mpv-natives/releases/download/";
   private static final String CHECKSUMS_FILE = "checksums.txt";
-  private static final int CONNECT_TIMEOUT_MS = 10_000;
-  private static final int READ_TIMEOUT_MS = 30_000;
 
   private final String version;
-  private final Path cacheDir;
+  private final CacheStore store;
   private final Fetcher fetcher;
   private final String os;
   private final String arch;
@@ -83,21 +76,20 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
    * @throws IllegalArgumentException if {@code version} is null or blank
    */
   public RemoteNativeLocator(String version) {
-    this(version, defaultCacheDir(), RemoteNativeLocator::httpFetch, ClasspathNativeLocator.osKey(),
+    this(version, FilesCacheStore.of(defaultCacheDir()), new HttpFetcher(), ClasspathNativeLocator.osKey(),
         ClasspathNativeLocator.archKey());
   }
 
   /**
-   * Creates a locator with an explicit cache directory, fetcher and platform.
-   * Test seam: the platform keys must be values as produced by
-   * {@link ClasspathNativeLocator#osKey()} and {@link ClasspathNativeLocator#archKey()}.
+   * Creates a locator with an explicit cache store, fetcher and platform.
+   * Test seam.
    */
-  RemoteNativeLocator(String version, Path cacheDir, Fetcher fetcher, String os, String arch) {
+  RemoteNativeLocator(String version, CacheStore store, Fetcher fetcher, String os, String arch) {
     if (version == null || version.isBlank()) {
       throw new IllegalArgumentException("version must not be null or blank");
     }
     this.version = version;
-    this.cacheDir = cacheDir;
+    this.store = store;
     this.fetcher = fetcher;
     this.os = os;
     this.arch = arch;
@@ -109,11 +101,11 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
     if (asset == null) {
       return Optional.empty();
     }
-    Path cached = cacheDir.resolve(version).resolve(asset);
-    if (Files.isRegularFile(cached)) {
-      return Optional.of(cached.toString());
+    Path target = store.root().resolve(version).resolve(asset);
+    if (store.isCached(target)) {
+      return Optional.of(target.toString());
     }
-    return Optional.of(downloadAndVerify(asset));
+    return Optional.of(downloadAndVerify(asset, target));
   }
 
   /**
@@ -133,54 +125,6 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
       case "macos" -> "mpv-natives-macos-universal-" + version + ".dylib";
       default -> null;
     };
-  }
-
-  /**
-   * Downloads the asset, verifies its SHA-256 against the release's
-   * {@code checksums.txt}, and atomically moves it into the cache directory.
-   *
-   * @param asset the release asset file name
-   * @return the cached file
-   * @throws IllegalStateException if the download or checksum fails
-   */
-  private String downloadAndVerify(String asset) {
-    Path dir = cacheDir.resolve(version);
-    Path target = dir.resolve(asset);
-    Path part = dir.resolve(asset + ".part");
-    try {
-      Files.createDirectories(dir);
-      applyOwnerOnlyPermissions(dir);
-      fetcher.fetch(url(asset), part);
-      String expected = expectedChecksum(asset);
-      String actual = sha256Hex(part);
-      if (!expected.equalsIgnoreCase(actual)) {
-        throw new IllegalStateException("SHA-256 mismatch for " + asset
-            + ": expected " + expected + ", got " + actual);
-      }
-      moveAtomically(part, target);
-      return target.toString();
-    } catch (IOException e) {
-      throw new IllegalStateException("Failed to download libmpv " + asset + " from " + url(asset), e);
-    } finally {
-      deleteQuietly(part);
-    }
-  }
-
-  /**
-   * Reads the release's {@code checksums.txt} and returns the SHA-256 entry
-   * for the given asset.
-   *
-   * @param asset the release asset file name
-   * @return the expected SHA-256 hash (lowercase hex)
-   * @throws IllegalStateException if the file cannot be read or holds no entry
-   *     for the asset
-   */
-  private String expectedChecksum(String asset) {
-    try {
-      return checksumFor(fetcher.fetchText(url(CHECKSUMS_FILE)), asset);
-    } catch (IOException e) {
-      throw new IllegalStateException("Failed to download checksums.txt for " + url(CHECKSUMS_FILE), e);
-    }
   }
 
   /**
@@ -204,54 +148,18 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
     throw new IllegalStateException("No checksum entry for " + fileName + " in checksums.txt");
   }
 
-  private String url(String fileName) {
-    return BASE_URL + version + "/" + fileName;
-  }
-
   /**
-   * Downloads a URL into a target file, overwriting any existing content.
+   * Computes the SHA-256 hash of a byte array as lowercase hex.
    *
-   * @param url the file URL
-   * @param target the target file
-   * @throws IOException if the request fails or the transfer is incomplete
-   */
-  private static void httpFetch(String url, Path target) throws IOException {
-    HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
-    connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-    connection.setReadTimeout(READ_TIMEOUT_MS);
-    connection.setInstanceFollowRedirects(true);
-    try {
-      int code = connection.getResponseCode();
-      if (code != HttpURLConnection.HTTP_OK) {
-        throw new IOException("HTTP " + code + " for " + url);
-      }
-      try (InputStream in = connection.getInputStream()) {
-        Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-      }
-    } finally {
-      connection.disconnect();
-    }
-  }
-
-  /**
-   * Computes the SHA-256 hash of a file as lowercase hex.
-   *
-   * @param file the file to hash
+   * @param bytes the bytes to hash
    * @return the SHA-256 hash
-   * @throws IOException if the file cannot be read
+   * @throws IllegalStateException if the JVM has no SHA-256 implementation
    */
-  static String sha256Hex(Path file) throws IOException {
+  static String sha256Hex(byte[] bytes) {
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      try (InputStream in = Files.newInputStream(file)) {
-        byte[] buffer = new byte[8192];
-        int read;
-        while ((read = in.read(buffer)) >= 0) {
-          digest.update(buffer, 0, read);
-        }
-      }
       StringBuilder hex = new StringBuilder(64);
-      for (byte b : digest.digest()) {
+      for (byte b : digest.digest(bytes)) {
         hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
       }
       return hex.toString();
@@ -260,51 +168,56 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
     }
   }
 
-  private void moveAtomically(Path part, Path target) throws IOException {
+  private String downloadAndVerify(String asset, Path target) {
+    Path part = target.resolveSibling(asset + ".part");
     try {
-      Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-    } catch (AtomicMoveNotSupportedException e) {
-      Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+      store.ensureDirectory(target.getParent());
+      String expected = expectedChecksum(asset);
+      store.write(part, fetcher.fetch(url(asset)));
+      String actual = sha256Hex(store.readAll(part));
+      if (!expected.equalsIgnoreCase(actual)) {
+        throw new IllegalStateException("SHA-256 mismatch for " + asset
+            + ": expected " + expected + ", got " + actual);
+      }
+      store.commit(part, target);
+      return target.toString();
+    } catch (IOException e) {
+      throw new IllegalStateException("Failed to download libmpv " + asset + " from " + url(asset), e);
+    } finally {
+      store.deleteQuietly(part);
     }
   }
 
-  private static void deleteQuietly(Path file) {
+  private String expectedChecksum(String asset) {
     try {
-      Files.deleteIfExists(file);
-    } catch (IOException ignored) {
-      // the partial download is best-effort cleaned up; the cache file itself is untouched
+      return checksumFor(fetcher.fetchText(url(CHECKSUMS_FILE)), asset);
+    } catch (IOException e) {
+      throw new IllegalStateException("Failed to download checksums.txt for " + url(CHECKSUMS_FILE), e);
     }
+  }
+
+  private String url(String fileName) {
+    return BASE_URL + version + "/" + fileName;
   }
 
   private static Path defaultCacheDir() {
     return Path.of(System.getProperty("user.home"), ".jlibmpv", "natives-remote");
   }
 
-  private static void applyOwnerOnlyPermissions(Path dir) {
-    try {
-      Set<PosixFilePermission> perms = PosixFilePermissions.fromString("rwx------");
-      Files.setPosixFilePermissions(dir, perms);
-    } catch (UnsupportedOperationException ignored) {
-      // non-POSIX filesystem: user.home is already private to this user
-    } catch (IOException e) {
-      throw new UncheckedIOException("Failed to apply owner-only permissions to " + dir, e);
-    }
-  }
-
   /**
-   * Abstraction over the HTTP download so tests can substitute file-based or
-   * failing transfers without touching the network.
+   * Abstraction over the HTTP transfer so tests can substitute canned or
+   * failing downloads without touching the network.
    */
   interface Fetcher {
 
     /**
-     * Downloads a URL into a target file, overwriting any existing content.
+     * Downloads a URL and returns its full content.
      *
      * @param url the file URL
-     * @param target the target file
+     * @return the file content
      * @throws IOException if the request fails or the transfer is incomplete
      */
-    void fetch(String url, Path target) throws IOException;
+    byte[] fetch(String url) throws IOException;
 
     /**
      * Downloads a URL and returns its full content as a string.
@@ -313,11 +226,6 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
      * @return the file content
      * @throws IOException if the request fails or the transfer is incomplete
      */
-    default String fetchText(String url) throws IOException {
-      Path temp = Files.createTempFile("jlibmpv-checksums", ".txt");
-      temp.toFile().deleteOnExit();
-      fetch(url, temp);
-      return Files.readString(temp);
-    }
+    String fetchText(String url) throws IOException;
   }
 }
