@@ -25,11 +25,19 @@ Currently included:
 
 ## How to find your libmpv
 
-The library resolves `libmpv` at startup through a chain of locators:
+The library resolves `libmpv` at startup through a chain of locators. For the
+examples fat jar that chain reduces to:
 
 1. **System property** `-Dmpv.libmpv.path=/absolute/path/to/libmpv` (highest priority)
 2. **OS default lookup** — `libmpv.so` / `mpv.dll` / `libmpv.dylib` on the
    usual search paths (`LD_LIBRARY_PATH` / `PATH` / standard directories)
+
+The full library chain also has a *bundled classpath* step
+(`ClasspathNativeLocator`) between the two. The fat jar below does **not**
+bundle a `libmpv` (see the note under "Running the fat jar"), so that step finds
+nothing and falls through to the OS default lookup. To ship your own `libmpv`
+on the classpath, see
+[BUILD.md → Bundling libmpv on the classpath](../BUILD.md#bundling-libmpv-on-the-classpath).
 
 On Linux, `apt install libmpv1` (or your distro's equivalent) is the easiest
 option. If your system library is missing or too old, download the native
@@ -40,7 +48,11 @@ libmpv build for your platform (mpv `v0.41.0`) and pass its path with
 
 The examples module builds a self-contained fat jar containing jlibmpv, its
 dependencies (JNA, JOGL + per-platform natives, slf4j) and the examples
-themselves:
+themselves. "Self-contained" here means *everything the examples need to start
+except `libmpv`*: the GL rendering stack (JOGL/gluegen natives) is bundled, but
+`libmpv` is **not** — it must still be resolvable on the machine (system
+property or OS default, see above). This keeps the jar small and the native
+`libmpv` (and its own license) entirely up to you:
 
 ```bash
 mvn -q package -Dmaven.test.skip=true -pl examples -am
@@ -63,6 +75,10 @@ java -jar examples/target/jlibmpv-examples.jar --interactive --sw /path/to/video
 
 # point at an explicit library location (combined with any of the above)
 java -Dmpv.libmpv.path=/path/to/libmpv.so \
+     -jar examples/target/jlibmpv-examples.jar /path/to/video.mp4
+
+# on Windows: the JOGL GL path needs --add-opens in front of -jar (see Notes below)
+java --add-opens java.desktop/sun.awt=ALL-UNNAMED \
      -jar examples/target/jlibmpv-examples.jar /path/to/video.mp4
 ```
 

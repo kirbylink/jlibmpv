@@ -43,6 +43,36 @@ The Java code does not bundle the native `libmpv` binary. Provide one at runtime
 The active location is resolved by the `MpvLibraryLocator` chain (system property
 `-Dmpv.libmpv.path` first, then the default platform locations).
 
+## Bundling `libmpv` on the classpath
+
+Optionally, ship your own `libmpv` as a classpath resource and let the
+`ClasspathNativeLocator` (the chain's middle step) extract and load it. This is
+the way to make a self-contained distribution that needs no system package and
+no network access.
+
+Place the shared library in `src/main/resources` under the per-platform path
+`natives/<os>/<arch>/` — Maven copies everything under `src/main/resources` to
+the classpath root, so the resource ends up exactly where the locator looks:
+
+```
+src/main/resources/natives/linux/amd64/libmpv.so
+src/main/resources/natives/windows/amd64/libmpv-2.dll
+src/main/resources/natives/macos/arm64/libmpv.dylib
+```
+
+Each platform accepts two directory spellings for the same architecture
+(`amd64` / `x86_64` on Linux and Windows, `arm64` / `aarch64` on Linux, plus
+`macosx/...` alongside `macos/...` on macOS); the file name must be the platform
+shared-library name (`libmpv.so` / `libmpv-2.dll` / `libmpv.dylib`). At runtime
+the locator extracts
+the resource to a private per-user file under `~/.jlibmpv/natives/` (shared
+libraries cannot be `dlopen`ed straight from a jar) and hands that path to JNA.
+Only the entry matching the running OS/arch is used; the rest are inert.
+
+If you bundle the library this way, you become responsible for its license: make
+sure the build you ship is one you are allowed to redistribute. jlibmpv itself
+never bundles a `libmpv` (see the note above).
+
 ## Publishing
 
 Release artifacts are published to GitHub Packages. The repository credentials live in
