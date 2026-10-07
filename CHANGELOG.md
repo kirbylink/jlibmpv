@@ -23,3 +23,9 @@ The format is based on [Semantic Versioning](https://semver.org/).
   `~/.jlibmpv/natives-remote/`. Not part of the default locator chain, so the default
   `MpvPlayer.create()` never touches the network. Currently publishes x86_64/amd64 assets
   (Linux, Windows) plus a universal macOS binary.
+- Runnable examples fat jar with an interactive player (`InteractivePlayer`): a single
+  `java -jar` entry point that plays a given file and maps the common player operations
+  (play/pause, seek, frame step) onto keyboard keys, doubling as a living API reference.
+- When the video pipeline fails to start (for example no usable OpenGL context, or a
+  failed render-context creation), `MpvRenderPanel` now logs a clear, actionable message
+  and exits the JVM cleanly instead of leaving a black window.
