@@ -492,24 +492,45 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
+   * Builds the warning message for a libmpv option that was rejected at
+   * set-time.
+   *
+   * <p>A rejected option (a non-zero return from {@code mpv_set_option_string})
+   * is only logged, not treated as fatal: the player keeps running with its
+   * remaining configuration, so a silent misconfiguration is surfaced as a
+   * warning instead.</p>
+   *
+   * @param name the option name
+   * @param rc the value returned by {@code mpv_set_option_string}
+   * @return a warning message, or {@code null} when the option was accepted
+   */
+  static String rejectedOptionWarning(String name, int rc) {
+    if (rc == 0) {
+      return null;
+    }
+    return "libmpv rejected option '" + name + "' (mpv_set_option_string returned "
+        + rc + ")";
+  }
+
+  /**
    * Applies the options the in-process player always needs. Video is routed to
    * the libmpv render API (instead of a standalone mpv window), the UI is
    * stripped, and the file is kept open at the end of playback.
    */
   private void applyBaseOptions() {
-    mpv.mpv_set_option_string(handle, "config", "no");
-    mpv.mpv_set_option_string(handle, "input-default-bindings", "no");
-    mpv.mpv_set_option_string(handle, "input-vo-keyboard", "no");
-    mpv.mpv_set_option_string(handle, "osc", "no");
-    mpv.mpv_set_option_string(handle, "keep-open", "yes");
-    mpv.mpv_set_option_string(handle, "term-status", "no");
-    mpv.mpv_set_option_string(handle, "term-osd-bar", "no");
+    setOption("config", "no");
+    setOption("input-default-bindings", "no");
+    setOption("input-vo-keyboard", "no");
+    setOption("osc", "no");
+    setOption("keep-open", "yes");
+    setOption("term-status", "no");
+    setOption("term-osd-bar", "no");
     // Start paused (ManualCut) or auto-playing (preview), decided by the caller.
-    mpv.mpv_set_option_string(handle, PROP_PAUSE, startPaused ? "yes" : "no");
+    setOption(PROP_PAUSE, startPaused ? "yes" : "no");
     // Route mpv's video output to OUR render context instead of a standalone
     // video output. Without this mpv picks its own VO and opens its own
     // window. Must be set before mpv_initialize() (it is an init-time option).
-    mpv.mpv_set_option_string(handle, "vo", "libmpv");
+    setOption("vo", "libmpv");
   }
 
   /**
@@ -523,7 +544,26 @@ public class MpvPlayer implements AutoCloseable {
     int eq = body.indexOf('=');
     String name = eq >= 0 ? body.substring(0, eq) : body;
     String value = eq >= 0 ? body.substring(eq + 1) : "yes";
-    mpv.mpv_set_option_string(handle, name, value);
+    setOption(name, value);
+  }
+
+  /**
+   * Sets a libmpv option, warning (but not aborting) when the loaded library
+   * rejects it.
+   *
+   * <p>Rejecting an option is only logged: a single rejected option must not
+   * take the whole player down, but it must not go by silently either, so the
+   * player would otherwise run on a configuration the caller asked for.</p>
+   *
+   * @param name the option name
+   * @param value the option value
+   */
+  private void setOption(String name, String value) {
+    int rc = mpv.mpv_set_option_string(handle, name, value);
+    String warning = rejectedOptionWarning(name, rc);
+    if (warning != null) {
+      log.warn(warning);
+    }
   }
 
   /**

@@ -265,6 +265,37 @@ class MpvPlayerTest {
   }
 
   // ------------------------------------------------------------------
+  // rejected options (mpv_set_option_string return codes)
+  // ------------------------------------------------------------------
+
+  @Test
+  void shouldReturnNull_whenOptionAccepted() {
+    assertThat(MpvPlayer.rejectedOptionWarning("hr-seek", 0)).isNull();
+  }
+
+  @Test
+  void shouldReturnWarning_whenOptionRejected() {
+    String warning = MpvPlayer.rejectedOptionWarning("some-unknown-option", -1);
+
+    assertThat(warning)
+        .isNotNull()
+        .contains("some-unknown-option")
+        .contains("-1");
+  }
+
+  @Test
+  void shouldInitializeWithoutFailure_whenAnOptionIsRejected() {
+    stubCreate();
+    stubWaitEvent();
+    when(mpv.mpv_set_option_string(any(), anyString(), anyString())).thenReturn(-1);
+
+    // A rejected option is only warned about, not treated as fatal, so
+    // initialization must not tear the handle down.
+    assertThatCode(() -> player.initialize()).doesNotThrowAnyException();
+    verify(mpv, never()).mpv_terminate_destroy(any());
+  }
+
+  // ------------------------------------------------------------------
   // file loading
   // ------------------------------------------------------------------
 
