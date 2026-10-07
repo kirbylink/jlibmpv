@@ -95,6 +95,11 @@ public final class QuickStart {
         new java.awt.event.WindowAdapter() {
           @Override
           public void windowClosed(java.awt.event.WindowEvent e) {
+            if (panel instanceof MpvSwImagePanel swPanel) {
+              swPanel.stop();
+            } else if (panel instanceof MpvRenderPanel glPanel) {
+              glPanel.stop();
+            }
             player.close();
             System.exit(0);
           }

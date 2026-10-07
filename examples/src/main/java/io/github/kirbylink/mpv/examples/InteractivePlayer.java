@@ -128,20 +128,37 @@ public final class InteractivePlayer {
     frame.add(status, BorderLayout.SOUTH);
     frame.setSize(1024, 640);
     frame.setLocationRelativeTo(null);
-    installKeyBindings(frame, player);
+    installKeyBindings(frame, player, videoPanel);
     frame.setVisible(true);
 
     frame.addWindowListener(
         new java.awt.event.WindowAdapter() {
           @Override
           public void windowClosed(java.awt.event.WindowEvent e) {
-            player.close();
-            System.exit(0);
+            stopAndExit(videoPanel, player);
           }
         });
   }
 
-  private static void installKeyBindings(JFrame frame, MpvPlayer player) {
+  /**
+   * Stops the render panel (releasing its GL render context on the owning
+   * thread) and then closes the player, matching the ordering the README
+   * prescribes, before exiting the JVM.
+   *
+   * @param panel the video panel to stop (software or OpenGL)
+   * @param player the player to close
+   */
+  private static void stopAndExit(JPanel panel, MpvPlayer player) {
+    if (panel instanceof MpvSwImagePanel swPanel) {
+      swPanel.stop();
+    } else if (panel instanceof MpvRenderPanel glPanel) {
+      glPanel.stop();
+    }
+    player.close();
+    System.exit(0);
+  }
+
+  private static void installKeyBindings(JFrame frame, MpvPlayer player, JPanel videoPanel) {
     // WHEN_IN_FOCUSED_WINDOW bindings are installed on the content pane; the
     // condition covers the whole window.
     JComponent root = (JComponent) frame.getContentPane();
@@ -154,15 +171,7 @@ public final class InteractivePlayer {
     bind(im, am, "DOWN", "keyframe-forward", player::seekKeyframeForward);
     bind(im, am, "COMMA", "frame-back", player::frameBackStep);
     bind(im, am, "PERIOD", "frame-forward", player::frameStep);
-    bind(
-        im,
-        am,
-        "Q",
-        "quit",
-        () -> {
-          player.close();
-          System.exit(0);
-        });
+    bind(im, am, "Q", "quit", () -> stopAndExit(videoPanel, player));
   }
 
   private static void bind(InputMap im, ActionMap am, String key, String name, Runnable action) {
