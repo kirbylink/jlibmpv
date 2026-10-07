@@ -177,6 +177,28 @@ class MpvPlayerSoftwareRenderTest {
   }
 
   @Test
+  void shouldUseSize_setBeforeInitialize_whenSoftwareRenderThreadStarts() {
+    player = newPlayerWithSoftwareApi();
+    player.setSwTargetSize(640, 360);
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubRenderWritingPixel(3, 5, 0, 255, 128);
+
+    player.initialize();
+
+    await().atMost(5, TimeUnit.SECONDS).until(() -> player.getSwFramesRendered() > 0);
+    // Contract: the size set before initialize() is what the software render
+    // path uses. A stale default (1280x720) would show up both in the frame
+    // dimensions and in the pixel offset the render thread computes from the
+    // SW_SIZE/SW_STRIDE params it passes to mpv_render_context_render.
+    BufferedImage customFrame = player.getSwFrame();
+    assertThat(customFrame.getWidth()).isEqualTo(640);
+    assertThat(customFrame.getHeight()).isEqualTo(360);
+    assertThat(customFrame.getRGB(3, 5) & 0xFFFFFF).isEqualTo(0x00FF80);
+  }
+
+  @Test
   void shouldPassSwApiType_whenRenderContextCreate() {
     player = newPlayerWithSoftwareApi();
     stubCreate();

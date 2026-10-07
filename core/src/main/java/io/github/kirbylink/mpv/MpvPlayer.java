@@ -157,12 +157,17 @@ public class MpvPlayer implements AutoCloseable {
    */
   private final CountDownLatch eventLoopStarted = new CountDownLatch(1);
   // Whether the player starts paused (ManualCut) or auto-plays (preview). Set before
-  // initialize(); defaults to paused so nothing plays until the user asks.
-  private boolean startPaused = true;
+  // initialize(); defaults to paused so nothing plays until the user asks. volatile
+  // because the setter is not synchronized while initialize() (synchronized) reads
+  // it, so the two calls may happen on different threads.
+  private volatile boolean startPaused = true;
   private Pointer handle;
   private Pointer renderCtx;
   private volatile boolean renderCtxReady = false;
-  // Software rendering state (only used when renderApi == SOFTWARE).
+  // Software rendering state (only used when renderApi == SOFTWARE). Written by
+  // setSwTargetSize() (synchronized, like initialize()) before the render thread
+  // is started, and read by the render thread only — the monitor hand-off plus
+  // the Thread.start() happens-before edge make the values visible there.
   private int swWidth;
   private int swHeight;
   private int swStride;
@@ -947,13 +952,15 @@ public class MpvPlayer implements AutoCloseable {
    * Sets the software render target size. Only relevant for the software
    * render API; must be called before {@link #initialize()}, which is
    * enforced: a call after initialization throws
-   * {@link IllegalStateException}.
+   * {@link IllegalStateException}. Synchronized like {@link #initialize()}, so
+   * the values written here are guaranteed visible to the software render
+   * thread that {@code initialize()} starts afterwards.
    *
    * @param width the target width in pixels
    * @param height the target height in pixels
    * @throws IllegalStateException if the player is already initialized
    */
-  public void setSwTargetSize(int width, int height) {
+  public synchronized void setSwTargetSize(int width, int height) {
     if (initialized.get()) {
       throw new IllegalStateException("SW target size can only be set before initialization");
     }
