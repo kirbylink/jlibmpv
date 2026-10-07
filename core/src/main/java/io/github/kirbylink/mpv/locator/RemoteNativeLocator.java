@@ -5,6 +5,8 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * Locates {@code libmpv} from a {@code mpv-natives} GitHub release.
@@ -32,14 +34,23 @@ import java.util.Optional;
  * checksum mismatch) are reported as {@link IllegalStateException} rather than
  * an empty result, so an opted-in caller is never silently served a different
  * (older, possibly incompatible) system library by the next locator in the
-* chain. A platform for which the release ships no asset reports an empty
-  * result so the chain can fall through.</p>
-  *
-  * <p>As of the current release only x86_64/amd64 assets exist: Linux and
-  * Windows provide a 64-bit asset only, so ARM64 (and 32-bit) builds report an
-  * empty result and must obtain {@code libmpv} through another locator in the
-  * chain; macOS ships a universal binary and therefore works on both Intel and
-  * Apple Silicon.</p>
+ * chain. A platform for which the release ships no asset reports an empty
+ * result so the chain can fall through.</p>
+ *
+ * <p>Concurrent calls to {@link #locate()} from several threads (for example
+ * several {@code MpvPlayer}s starting in parallel) are synchronized on a
+ * process-wide lock keyed by the resolved cache path, so the asset is
+ * downloaded exactly once even when many locators share the same cache
+ * directory. A call whose download fails leaves no cache file behind, so a
+ * later call retries instead of being stuck on a poisoned entry. This is a
+ * single-process guarantee; separate JVM processes writing the same cache
+ * directory are not coordinated here.</p>
+ *
+ * <p>As of the current release only x86_64/amd64 assets exist: Linux and
+ * Windows provide a 64-bit asset only, so ARM64 (and 32-bit) builds report an
+ * empty result and must obtain {@code libmpv} through another locator in the
+ * chain; macOS ships a universal binary and therefore works on both Intel and
+ * Apple Silicon.</p>
  *
  * <p>All file-system and network access goes through the {@link CacheStore}
  * and {@link Fetcher} seams; the production implementations
@@ -58,6 +69,16 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
 
   private static final String BASE_URL = "https://github.com/kirbylink/mpv-natives/releases/download/";
   private static final String CHECKSUMS_FILE = "checksums.txt";
+
+  /**
+   * Process-wide registry of the per-cache-path download locks. Shared across
+   * all locator instances so that several locators pointing at the same cache
+   * directory (the default {@code ~/.jlibmpv/natives-remote/}) serialize their
+   * downloads. Entries are immutable lock objects, so the map never grows in a
+   * way that causes contention; one entry per distinct cache path is created
+   * on first use and kept for the lifetime of the process.
+   */
+  private static final ConcurrentMap<Path, Object> CACHE_LOCKS = new ConcurrentHashMap<>();
 
   private final String version;
   private final CacheStore store;
@@ -111,7 +132,22 @@ public final class RemoteNativeLocator implements MpvLibraryLocator {
     if (store.isCached(target)) {
       return Optional.of(target.toString());
     }
-    return Optional.of(downloadAndVerify(asset, target));
+    synchronized (cacheLock(target)) {
+      if (store.isCached(target)) {
+        return Optional.of(target.toString());
+      }
+      return Optional.of(downloadAndVerify(asset, target));
+    }
+  }
+
+  /**
+   * Returns the process-wide lock guarding the download of a cache file.
+   *
+   * @param target the final cache file the lock guards
+   * @return a stable lock object for the given cache path
+   */
+  private static Object cacheLock(Path target) {
+    return CACHE_LOCKS.computeIfAbsent(target, key -> new Object());
   }
 
   /**
