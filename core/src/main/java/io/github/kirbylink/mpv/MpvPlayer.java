@@ -18,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -195,7 +196,13 @@ public class MpvPlayer implements AutoCloseable {
    */
   private final CountDownLatch renderCtxTeardownDone = new CountDownLatch(1);
 
-  private final ExecutorService stopExecutor = Executors.newSingleThreadExecutor(r -> {
+  /**
+   * Background executor that runs {@link #close()} for {@link #closeAsync()}
+   * callers, so the EDT is never blocked by the teardown. Eagerly created
+   * (one daemon thread per player) and shut down in {@link #close()}; the
+   * package-private visibility is a test seam so the teardown can be asserted.
+   */
+  final ExecutorService stopExecutor = Executors.newSingleThreadExecutor(r -> {
     Thread thread = new Thread(r, "mpv-stop");
     thread.setDaemon(true);
     return thread;
@@ -563,42 +570,58 @@ public class MpvPlayer implements AutoCloseable {
    */
   @Override
   public synchronized void close() {
-    if (handle == null) {
-      return;
-    }
-    running.set(false);
-    if (eventThread != null) {
-      try {
-        eventThread.join(1000);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
+    try {
+      if (handle == null) {
+        return;
       }
-    }
-    if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
-      stopSoftwareRendering();
-    }
-    if (renderCtxReady) {
-      // The render context is still owned by the GL thread; wait for it to be
-      // freed before destroying the handle that the render context references.
-      try {
-        if (!renderCtxTeardownDone.await(2, TimeUnit.SECONDS)) {
-          log.warn("MpvPlayer.close(): render context not released in time; destroying handle anyway");
+      running.set(false);
+      if (eventThread != null) {
+        try {
+          eventThread.join(1000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
         }
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
       }
+      if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
+        stopSoftwareRendering();
+      }
+      if (renderCtxReady) {
+        // The render context is still owned by the GL thread; wait for it to be
+        // freed before destroying the handle that the render context references.
+        try {
+          if (!renderCtxTeardownDone.await(2, TimeUnit.SECONDS)) {
+            log.warn("MpvPlayer.close(): render context not released in time; destroying handle anyway");
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      mpv.mpv_terminate_destroy(handle);
+      handle = null;
+      initialized.set(false);
+    } finally {
+      // Release the stop executor on every path (including the handle==null
+      // early return and the failure paths) so a closed player does not keep a
+      // worker thread alive for the rest of the JVM. shutdown() is idempotent,
+      // so repeated close()/closeAsync() calls stay safe.
+      stopExecutor.shutdown();
     }
-    mpv.mpv_terminate_destroy(handle);
-    handle = null;
-    initialized.set(false);
   }
 
   /**
    * Runs {@link #close()} on a background thread so the caller (typically the
    * EDT during dialog close) is never blocked by the teardown.
+   *
+   * <p>If the stop executor has already been shut down (the player was closed
+   * and this is a later, redundant call) the teardown runs synchronously
+   * instead, which is a no-op because {@link #close()} is idempotent.</p>
    */
   public void closeAsync() {
-    stopExecutor.submit(this::close);
+    try {
+      stopExecutor.submit(this::close);
+    } catch (RejectedExecutionException e) {
+      close();
+    }
   }
 
   private void requireInitialized() {
