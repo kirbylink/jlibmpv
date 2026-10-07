@@ -17,8 +17,11 @@ Currently included:
 - A loadable `libmpv` at runtime (reference version: mpv `v0.41.0`), either
   installed on the system (e.g. `apt install libmpv1`) or provided via an
   explicit path (see below)
-- For the OpenGL render path (the default): a GPU with OpenGL ≥ 2.1 (or
-  OpenGL ES 2.0). The software render mode (`--sw`) needs no GPU at all.
+- For the OpenGL render path (the default): a GPU with an OpenGL 3.0+ core
+  context. The render panel requests a core profile (4.x, falling back to 3.x);
+  if only an older context is available (e.g. a VM without 3D acceleration) the
+  software render mode (`--sw`) should be used instead. The software render
+  mode needs no GPU at all.
 
 ## How to find your libmpv
 
@@ -215,4 +218,5 @@ java -Dmpv.libmpv.path=/path/to/libmpv.so \
 | `NoClassDefFoundError: com/sun/jna/...` | Sibling modules not in the local repository, or a stale parent POM. Re-run `mvn -q install -Dmaven.test.skip=true`. |
 | GL path fails in CI / headless / under Xvfb | Xvfb provides no usable GL context. Use `--sw` there; on a real display with a GPU the GL path works. |
 | "At least OpenGL 2.1 or OpenGL ES 2.0 required" (mpv error -18) | Your environment exposes only GL 1.1 (typical for RDP / VMs without 3D acceleration). Use `--sw`. |
+| `GLException: Unable to determine GraphicsConfiguration` (Windows) | JOGL 2.x reflects into encapsulated `sun.awt.*` internals on JDK 9+. Restart with `--add-opens java.desktop/sun.awt=ALL-UNNAMED`. |
 | The window closes and the JVM keeps running | Expected until you close the window; closing it calls `player.close()` and exits. |

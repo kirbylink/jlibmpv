@@ -140,8 +140,20 @@ public class MpvPlayer implements AutoCloseable {
   private final List<DurationListener> durationListeners = new CopyOnWriteArrayList<>();
   private final List<FramerateListener> framerateListeners = new CopyOnWriteArrayList<>();
 
-  // Strong reference: keeps the native callback alive for the player's lifetime.
+  /**
+   * GL proc-address resolver handed to mpv's render context. Kept as a strong
+   * field reference for the whole player lifetime: JNA callbacks are roots only
+   * while reachable, and mpv may invoke it from native code at any point after
+   * {@link #onGlInit()} until teardown. Letting it be collected would turn a
+   * later resolution into a dangling native call.
+   */
   private final GetProcAddress procAddr;
+
+  /**
+   * Opaque {@code get_proc_address_ctx} value passed alongside {@link #procAddr}.
+   * Retained for the same reason: it is a live native pointer that must stay
+   * valid as long as the callback it identifies can fire.
+   */
   private final Memory procAddrMarker = new Memory(1);
 
   private final AtomicBoolean initialized = new AtomicBoolean(false);
@@ -441,7 +453,35 @@ public class MpvPlayer implements AutoCloseable {
         throw e;
       }
     }
-    log.debug("MpvPlayer initialized (libmpv api version {})", mpv.mpv_client_api_version());
+    int apiVersion = mpv.mpv_client_api_version();
+    String apiWarning = apiVersionWarning(apiVersion);
+    if (apiWarning != null) {
+      log.warn(apiWarning);
+    } else {
+      log.debug("MpvPlayer initialized (libmpv api version {})", apiVersion);
+    }
+  }
+
+  /**
+   * Builds the warning message for a libmpv client API version that differs from
+   * the one this binding's struct layouts are built against.
+   *
+   * <p>Mismatched versions are only logged, not treated as fatal: the binding is
+   * ABI-locked to {@link Libmpv#EXPECTED_API_VERSION}, but a newer libmpv that
+   * happened to keep the same struct layout can still work, so we warn instead
+   * of refusing to start.</p>
+   *
+   * @param actual the version reported by the loaded libmpv
+   * @return a warning message, or {@code null} when the version matches
+   */
+  static String apiVersionWarning(int actual) {
+    if (actual == Libmpv.EXPECTED_API_VERSION) {
+      return null;
+    }
+    return "Loaded libmpv client API version " + actual
+        + " does not match the " + Libmpv.EXPECTED_API_VERSION
+        + " this binding was built against; the native struct layout may be "
+        + "incompatible and behavior is not guaranteed.";
   }
 
   /**
