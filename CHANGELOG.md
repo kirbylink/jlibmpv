@@ -18,3 +18,8 @@ The format is based on [Semantic Versioning](https://semver.org/).
 - Software rendering: `MpvConfig.RenderApi.SOFTWARE` plus `MpvSwImagePanel` (Java2D display
   without GPU/OpenGL), a paced software render loop in `MpvPlayer`, and a `--sw` mode in the
   QuickStart example.
+- `RemoteNativeLocator`: opt-in locator that downloads a self-contained `libmpv` build from
+  the `mpv-natives` release, verifies its SHA-256, and caches it under
+  `~/.jlibmpv/natives-remote/`. Not part of the default locator chain, so the default
+  `MpvPlayer.create()` never touches the network. Currently publishes x86_64/amd64 assets
+  (Linux, Windows) plus a universal macOS binary.

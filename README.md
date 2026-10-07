@@ -26,8 +26,11 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
 - **JDK 17+**
 - A loadable `libmpv` at runtime (see below). Reference version: mpv `v0.41.0`
   (client API 131077).
-- For the OpenGL render path (Swing): OpenGL ≥ 2.1 (or OpenGL ES 2.0). Without a suitable
-  GL context the software render mode can be used instead.
+- For the OpenGL render path (Swing): an OpenGL 3.0+ core context. The render
+  panel requests a core profile (4.x, falling back to 3.x); on a context older
+  than 3.0 (e.g. a virtual machine without 3D acceleration) it logs a warning
+  and renders a black window, so the software render mode is the better choice
+  there.
 
 ## Getting `libmpv`
 
@@ -47,7 +50,9 @@ releases (pinned to the same mpv version the bindings are validated against),
 verifies its SHA-256 against the release `checksums.txt`, and caches it under
 `~/.jlibmpv/natives-remote/<version>/` — no download or checksum on subsequent
 starts. It is **not** part of the default chain, so `MpvPlayer.create()` never
-touches the network:
+touches the network. Currently only x86_64/amd64 assets are published (Linux,
+Windows); ARM64 and 32-bit builds get an empty result and must resolve
+`libmpv` another way. macOS ships a universal binary:
 
 ```java
 var player = MpvPlayer.create(new RemoteNativeLocator()); // pinned version
@@ -78,6 +83,25 @@ panel.start();
 
 Closing the frame should call `panel.stop()` and then `player.close()` so that the render
 context is freed on its owning GL thread before the handle is destroyed.
+
+### Software rendering (no GPU)
+
+The same API works with the software render API, which decodes into a CPU pixel
+buffer and needs no GPU or OpenGL:
+
+```java
+var player = MpvPlayer.create(
+    new MpvConfig().renderApi(MpvConfig.RenderApi.SOFTWARE));
+player.setStartPaused(true);
+player.initialize();
+player.loadFile("/path/to/movie.mkv");
+
+var panel = new MpvSwImagePanel(player);  // Java2D, no GL
+panel.start();
+```
+
+This is the mode for headless machines, virtual machines without 3D
+acceleration, and CI.
 
 ## Trying it out
 

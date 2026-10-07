@@ -201,6 +201,38 @@ class MpvPlayerTest {
   }
 
   // ------------------------------------------------------------------
+  // libmpv client API version check
+  // ------------------------------------------------------------------
+
+  @Test
+  void shouldReturnNull_whenApiVersionMatches() {
+    assertThat(MpvPlayer.apiVersionWarning(Libmpv.EXPECTED_API_VERSION)).isNull();
+  }
+
+  @Test
+  void shouldReturnWarning_whenApiVersionDiffers() {
+    String warning = MpvPlayer.apiVersionWarning(999999);
+
+    assertThat(warning)
+        .isNotNull()
+        .contains("999999")
+        .contains(String.valueOf(Libmpv.EXPECTED_API_VERSION));
+  }
+
+  @Test
+  void shouldInitializeWithoutFailure_whenApiVersionDiffers() {
+    stubCreate();
+    stubWaitEvent();
+    when(mpv.mpv_client_api_version()).thenReturn(999999);
+
+    player.initialize();
+
+    // A mismatch is only warned about, not treated as fatal, so initialization
+    // must not tear the handle down.
+    verify(mpv, never()).mpv_terminate_destroy(any());
+  }
+
+  // ------------------------------------------------------------------
   // file loading
   // ------------------------------------------------------------------
 

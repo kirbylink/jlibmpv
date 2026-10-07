@@ -23,6 +23,12 @@ public interface Libmpv extends com.sun.jna.Library {
 
   Logger LOG = LoggerFactory.getLogger(Libmpv.class);
 
+  // The client API version this binding's struct layouts are built against
+  // (mpv 0.41). Kept as a compile-time constant, not a tunable property: the
+  // field order/size of the structs below is ABI-locked to this version, so a
+  // different runtime version would corrupt memory rather than fail cleanly.
+  int EXPECTED_API_VERSION = 131077;
+
   // MPV_FORMAT_*
   int MPV_FORMAT_NONE = 0;
   int MPV_FORMAT_STRING = 1;
