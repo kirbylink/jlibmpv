@@ -258,7 +258,8 @@ public class MpvPlayer implements AutoCloseable {
 
   /**
    * Controls whether the player starts paused (ManualCut) or auto-plays (preview).
-   * Must be called before {@link #initialize()}.
+   * Must be called before {@link #initialize()}; the flag is read only during
+   * initialization, so a later call has no effect.
    *
    * @param paused {@code true} to start paused (the default), {@code false} to auto-play
    */
@@ -953,10 +954,13 @@ public class MpvPlayer implements AutoCloseable {
 
   /**
    * Sets the software render target size. Only relevant for the software
-   * render API; must be called before {@link #initialize()}.
+   * render API; must be called before {@link #initialize()}, which is
+   * enforced: a call after initialization throws
+   * {@link IllegalStateException}.
    *
    * @param width the target width in pixels
    * @param height the target height in pixels
+   * @throws IllegalStateException if the player is already initialized
    */
   public void setSwTargetSize(int width, int height) {
     if (initialized.get()) {
