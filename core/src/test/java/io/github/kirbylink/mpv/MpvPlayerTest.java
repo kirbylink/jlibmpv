@@ -1,6 +1,7 @@
 package io.github.kirbylink.mpv;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -198,6 +199,37 @@ class MpvPlayerTest {
     player.closeAsync();
 
     verify(mpv, timeout(2000)).mpv_terminate_destroy(handle);
+  }
+
+  // ------------------------------------------------------------------
+  // stop executor lifecycle
+  // ------------------------------------------------------------------
+
+  @Test
+  void shouldNotShutdownExecutor_whenNotClosed() {
+    assertThat(player.stopExecutor.isShutdown()).isFalse();
+  }
+
+  @Test
+  void shouldShutdownExecutor_whenClose() {
+    stubCreate();
+    stubWaitEvent();
+    player.initialize();
+
+    player.close();
+
+    assertThat(player.stopExecutor.isShutdown()).isTrue();
+  }
+
+  @Test
+  void shouldNotThrow_whenCloseAsyncAfterClose() {
+    stubCreate();
+    stubWaitEvent();
+    player.initialize();
+
+    player.close();
+
+    assertThatCode(() -> player.closeAsync()).doesNotThrowAnyException();
   }
 
   // ------------------------------------------------------------------
