@@ -69,16 +69,7 @@ public class MpvPlayer implements AutoCloseable {
   private static final int TEN_FRAMES = 10;
   private static final double DEFAULT_FRAMERATE = 25.0;
   private static final double EVENT_TIMEOUT_SECONDS = 0.1;
-  // render.h param types
-  private static final int PARAM_API_TYPE = 1;
-  private static final int PARAM_OPENGL_INIT_PARAMS = 2;
-  private static final int PARAM_OPENGL_FBO = 3;
-  private static final int PARAM_FLIP_Y = 4;
-  private static final int PARAM_BLOCK_FOR_TARGET_TIME = 12;
-  private static final int PARAM_SW_SIZE = 17;
-  private static final int PARAM_SW_FORMAT = 18;
-  private static final int PARAM_SW_STRIDE = 19;
-  private static final int PARAM_SW_POINTER = 20;
+  // render.h param types live in Libmpv.MPV_RENDER_PARAM_* (render.h mirror)
   private static final String API_TYPE_OPENGL = "opengl";
   private static final String API_TYPE_SW = "sw";
   private static final String SW_FORMAT_BGR0 = "bgr0";
@@ -980,7 +971,7 @@ public class MpvPlayer implements AutoCloseable {
   private void createSoftwareRenderContext() {
     try (Memory apiType = new Memory(3);
         Memory createParams =
-            packParams(new int[] {PARAM_API_TYPE}, new Pointer[] {apiType})) {
+            packParams(new int[] {Libmpv.MPV_RENDER_PARAM_API_TYPE}, new Pointer[] {apiType})) {
       apiType.setString(0, API_TYPE_SW);
 
       PointerByReference res = new PointerByReference();
@@ -1024,11 +1015,11 @@ public class MpvPlayer implements AutoCloseable {
         Memory blockBuf = new Memory(4);
         Memory params = packParams(
             new int[] {
-              PARAM_SW_SIZE,
-              PARAM_SW_FORMAT,
-              PARAM_SW_STRIDE,
-              PARAM_SW_POINTER,
-              PARAM_BLOCK_FOR_TARGET_TIME},
+              Libmpv.MPV_RENDER_PARAM_SW_SIZE,
+              Libmpv.MPV_RENDER_PARAM_SW_FORMAT,
+              Libmpv.MPV_RENDER_PARAM_SW_STRIDE,
+              Libmpv.MPV_RENDER_PARAM_SW_POINTER,
+              Libmpv.MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME},
             new Pointer[] {sizeBuf, fmtBuf, strideBuf, swPixelBuffer, blockBuf})) {
       sizeBuf.setInt(0, swWidth);
       sizeBuf.setInt(4, swHeight);
@@ -1123,7 +1114,7 @@ public class MpvPlayer implements AutoCloseable {
 
     try (Memory apiType = new Memory(9);
         Memory createParams = packParams(
-            new int[] {PARAM_API_TYPE, PARAM_OPENGL_INIT_PARAMS},
+            new int[] {Libmpv.MPV_RENDER_PARAM_API_TYPE, Libmpv.MPV_RENDER_PARAM_OPENGL_INIT_PARAMS},
             new Pointer[] {apiType, init.getPointer()})) {
       apiType.setString(0, API_TYPE_OPENGL);
 
@@ -1176,7 +1167,8 @@ public class MpvPlayer implements AutoCloseable {
     try (Memory flipY = new Memory(4);
         Memory block = new Memory(4);
         Memory params = packParams(
-            new int[] {PARAM_OPENGL_FBO, PARAM_FLIP_Y, PARAM_BLOCK_FOR_TARGET_TIME},
+            new int[] {Libmpv.MPV_RENDER_PARAM_OPENGL_FBO, Libmpv.MPV_RENDER_PARAM_FLIP_Y,
+            Libmpv.MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME},
             new Pointer[] {fbo.getPointer(), flipY, block})) {
       flipY.setInt(0, 1);
       block.setInt(0, 1);
