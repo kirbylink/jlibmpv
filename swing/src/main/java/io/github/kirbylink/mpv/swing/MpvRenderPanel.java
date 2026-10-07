@@ -36,6 +36,14 @@ import lombok.extern.slf4j.Slf4j;
  * acceleration), the panel logs a clear, actionable warning instead of
  * rendering a black window silently.</p>
  *
+ * <p>On Windows the JVM must be started with
+ * {@code --add-opens java.desktop/sun.awt=ALL-UNNAMED}. JOGL 2.x reflects into
+ * the JDK-internal {@code sun.awt.*} classes to map WGL pixel formats onto AWT
+ * GraphicsConfigurations, and since JDK 9 that package is encapsulated; without
+ * the flag the render context fails to create with
+ * {@code GLException: Unable to determine GraphicsConfiguration}. Linux (X11)
+ * needs no such flag.</p>
+ *
  * <p>Typical usage: call {@link MpvPlayer#initialize()} and
  * {@link MpvPlayer#loadFile(String)} on the EDT (or a worker thread), then add
  * this panel to a visible container. The GL {@code init()} callback fires as

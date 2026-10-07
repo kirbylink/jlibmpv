@@ -23,8 +23,11 @@ public final class MpvConfig {
    */
   public enum RenderApi {
     /**
-     * OpenGL render API (default). Requires OpenGL >= 2.1 / ES 2.0; frames are
-     * presented into the JOGL canvas of the swing module's render panel.
+     * OpenGL render API (default). Requires an OpenGL 3.0+ core-profile
+     * context; frames are presented into the JOGL canvas of the swing
+     * module's render panel. macOS only negotiates a 2.1 context in its
+     * default (compatibility) profile, which is why the panel requests the
+     * core profile explicitly.
      */
     OPENGL,
     /**
@@ -37,7 +40,9 @@ public final class MpvConfig {
   private RenderApi renderApi = RenderApi.OPENGL;
 
   /**
-   * Selects the render API. Must be set before the player is initialized.
+   * Selects the render API. Must be set before the player is created with
+   * this config; the render API is read only when the player is constructed
+   * and cannot be changed afterwards.
    *
    * @param renderApi the render API to use
    * @return this config for fluent chaining
