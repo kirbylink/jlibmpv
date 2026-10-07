@@ -46,6 +46,9 @@ public interface Libmpv extends com.sun.jna.Library {
 
   // render.h: mpv_render_param_type
   int MPV_RENDER_PARAM_API_TYPE = 1;
+  int MPV_RENDER_PARAM_OPENGL_INIT_PARAMS = 2;
+  int MPV_RENDER_PARAM_OPENGL_FBO = 3;
+  int MPV_RENDER_PARAM_FLIP_Y = 4;
   // render.h: MPV_RENDER_PARAM_ADVANCED_CONTROL = 10. Required for
   // mpv_render_context_update() to actually report new frames.
   int MPV_RENDER_PARAM_ADVANCED_CONTROL = 10;
