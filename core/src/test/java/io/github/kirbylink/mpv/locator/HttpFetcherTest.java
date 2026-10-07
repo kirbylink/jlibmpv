@@ -55,6 +55,18 @@ class HttpFetcherTest {
         .isInstanceOf(IOException.class);
   }
 
+  @Test
+  void shouldThrow_whenResponseExceedsMaxBytes() throws Exception {
+    byte[] oversized = new byte[1024];
+    // 1 KiB body against a 100-byte cap: the fetch must fail before the
+    // (large) response is buffered in full.
+    String url = serve("/large", 200, oversized);
+
+    assertThatThrownBy(() -> new HttpFetcher(100).fetch(url))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("exceeds the maximum of 100 bytes");
+  }
+
   private String serve(String path, int status, byte[] body) {
     try {
       if (server == null) {

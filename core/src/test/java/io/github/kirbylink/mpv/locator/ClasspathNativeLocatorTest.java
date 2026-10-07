@@ -26,6 +26,21 @@ class ClasspathNativeLocatorTest {
   }
 
   @Test
+  void shouldReuseExtractedFile_whenSameResourceLocatedAgain() {
+    // MpvPlayer.create() builds a fresh locator chain (and a fresh
+    // ClasspathNativeLocator) on every call; without memoization each call
+    // would extract a new temp file. The fix: the same classpath resource is
+    // extracted exactly once per JVM, so two locators for it agree on the path.
+    var first = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+    var second = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+
+    String firstPath = first.locate().orElseThrow();
+    String secondPath = second.locate().orElseThrow();
+
+    assertThat(secondPath).isEqualTo(firstPath);
+  }
+
+  @Test
   void shouldReturnEmpty_whenNoMatchingResourceExists() {
     var locator = new ClasspathNativeLocator(List.of("does-not-exist"), "libmpv.so");
 
