@@ -34,23 +34,23 @@ import java.util.concurrent.ConcurrentMap;
  * checksum mismatch) are reported as {@link IllegalStateException} rather than
  * an empty result, so an opted-in caller is never silently served a different
  * (older, possibly incompatible) system library by the next locator in the
-* chain. A platform for which the release ships no asset reports an empty
-   * result so the chain can fall through.</p>
-  *
-  * <p>Concurrent calls to {@link #locate()} from several threads (for example
-   * several {@code MpvPlayer}s starting in parallel) are synchronized on a
-   * process-wide lock keyed by the resolved cache path, so the asset is
-   * downloaded exactly once even when many locators share the same cache
-   * directory. A call whose download fails leaves no cache file behind, so a
-   * later call retries instead of being stuck on a poisoned entry. This is a
-   * single-process guarantee; separate JVM processes writing the same cache
-   * directory are not coordinated here.</p>
-  *
-  * <p>As of the current release only x86_64/amd64 assets exist: Linux and
-  * Windows provide a 64-bit asset only, so ARM64 (and 32-bit) builds report an
-  * empty result and must obtain {@code libmpv} through another locator in the
-  * chain; macOS ships a universal binary and therefore works on both Intel and
-  * Apple Silicon.</p>
+ * chain. A platform for which the release ships no asset reports an empty
+ * result so the chain can fall through.</p>
+ *
+ * <p>Concurrent calls to {@link #locate()} from several threads (for example
+ * several {@code MpvPlayer}s starting in parallel) are synchronized on a
+ * process-wide lock keyed by the resolved cache path, so the asset is
+ * downloaded exactly once even when many locators share the same cache
+ * directory. A call whose download fails leaves no cache file behind, so a
+ * later call retries instead of being stuck on a poisoned entry. This is a
+ * single-process guarantee; separate JVM processes writing the same cache
+ * directory are not coordinated here.</p>
+ *
+ * <p>As of the current release only x86_64/amd64 assets exist: Linux and
+ * Windows provide a 64-bit asset only, so ARM64 (and 32-bit) builds report an
+ * empty result and must obtain {@code libmpv} through another locator in the
+ * chain; macOS ships a universal binary and therefore works on both Intel and
+ * Apple Silicon.</p>
  *
  * <p>All file-system and network access goes through the {@link CacheStore}
  * and {@link Fetcher} seams; the production implementations
