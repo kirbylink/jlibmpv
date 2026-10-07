@@ -2,8 +2,10 @@ package io.github.kirbylink.mpv.locator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -74,7 +83,13 @@ class RemoteNativeLocatorTest {
 
   @Test
   void shouldHitCacheOnSecondCall_whenDownloadedOnce() throws Exception {
-    when(store.isCached(anyPath())).thenReturn(false, true);
+    // Emulate the real store: a file is cached only once it has been committed.
+    AtomicBoolean cached = new AtomicBoolean(false);
+    when(store.isCached(anyPath())).thenAnswer(inv -> cached.get());
+    doAnswer(inv -> {
+      cached.set(true);
+      return null;
+    }).when(store).commit(anyPath(), anyPath());
     when(store.readAll(anyPath())).thenReturn("libmpv-bytes".getBytes(StandardCharsets.UTF_8));
 
     String first = locator().locate().orElseThrow();
@@ -82,6 +97,51 @@ class RemoteNativeLocatorTest {
 
     assertThat(second).isEqualTo(first);
     assertThat(fetcher.calls).containsExactly(BASE_URL + "checksums.txt", BASE_URL + ASSET);
+  }
+
+  @Test
+  void shouldDownloadAssetExactlyOnce_whenMultipleLocatorsResolveInParallel() throws Exception {
+    Path target = Path.of("/cache/9.9.9/" + ASSET);
+    // Emulate the real store: a file is "cached" only once it has been committed,
+    // and count every fast-path cache query so the fetcher can hold a download
+    // until both callers have already made their (possibly racy) fast-path
+    // decision. That makes the race deterministic without any artificial wait.
+    AtomicInteger isCachedCalls = new AtomicInteger();
+    AtomicBoolean cached = new AtomicBoolean(false);
+    when(store.isCached(anyPath())).thenAnswer(inv -> {
+      isCachedCalls.incrementAndGet();
+      return cached.get();
+    });
+    doAnswer(inv -> {
+      cached.set(true);
+      return null;
+    }).when(store).commit(anyPath(), anyPath());
+    when(store.readAll(anyPath())).thenReturn("libmpv-bytes".getBytes(StandardCharsets.UTF_8));
+
+    GatedFetcher gated = new GatedFetcher(isCachedCalls);
+    gated.assets.put(BASE_URL + ASSET, "libmpv-bytes".getBytes(StandardCharsets.UTF_8));
+    gated.texts.put(BASE_URL + "checksums.txt",
+        RemoteNativeLocator.sha256Hex("libmpv-bytes".getBytes(StandardCharsets.UTF_8)) + "  " + ASSET + "\n");
+
+    // Two locators with their own fetchers, as two MpvPlayer instances would
+    // have, but sharing the same cache store.
+    RemoteNativeLocator first = new RemoteNativeLocator(VERSION, store, gated, "linux", "amd64");
+    RemoteNativeLocator second = new RemoteNativeLocator(VERSION, store, gated, "linux", "amd64");
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<String>> firstResult = executor.submit(first::locate);
+      Future<Optional<String>> secondResult = executor.submit(second::locate);
+      String firstPath = firstResult.get(10, TimeUnit.SECONDS).orElseThrow();
+      String secondPath = secondResult.get(10, TimeUnit.SECONDS).orElseThrow();
+
+      assertThat(firstPath).isEqualTo(target.toString());
+      assertThat(secondPath).isEqualTo(target.toString());
+      assertThat(gated.calls).containsExactly(BASE_URL + "checksums.txt", BASE_URL + ASSET);
+      verify(store, times(1)).commit(anyPath(), anyPath());
+    } finally {
+      executor.shutdownNow();
+    }
   }
 
   @Test
@@ -231,7 +291,7 @@ class RemoteNativeLocatorTest {
   /**
    * Fetcher double that serves canned bytes and text and records every request.
    */
-  private static final class FakeFetcher implements RemoteNativeLocator.Fetcher {
+  private static class FakeFetcher implements RemoteNativeLocator.Fetcher {
 
     final Map<String, byte[]> assets = new LinkedHashMap<>();
     final Map<String, String> texts = new LinkedHashMap<>();
@@ -263,6 +323,34 @@ class RemoteNativeLocatorTest {
         throw new IOException("no canned content for " + url);
       }
       return text;
+    }
+  }
+
+  /**
+   * Fetcher that holds the binary download until at least two cache fast-path
+   * queries have happened, forcing every locator to make its fast-path decision
+   * before any download starts (deterministic without sleeps on the fixed code).
+   */
+  private static final class GatedFetcher extends FakeFetcher {
+
+    private final AtomicInteger isCachedCalls;
+
+    GatedFetcher(AtomicInteger isCachedCalls) {
+      this.isCachedCalls = isCachedCalls;
+    }
+
+    @Override
+    public byte[] fetch(String url) throws IOException {
+      if (!url.endsWith(".txt")) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (isCachedCalls.get() < 2 && System.nanoTime() < deadline) {
+          Thread.onSpinWait();
+        }
+        if (isCachedCalls.get() < 2) {
+          throw new IOException("test gate timed out");
+        }
+      }
+      return super.fetch(url);
     }
   }
 }
