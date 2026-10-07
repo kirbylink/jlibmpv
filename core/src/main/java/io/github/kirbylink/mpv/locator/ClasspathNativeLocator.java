@@ -3,7 +3,6 @@ package io.github.kirbylink.mpv.locator;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -45,14 +44,14 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
 
   /**
    * Process-wide memo of already-extracted native libraries, keyed by the
-   * classpath resource URL they were extracted from. Each resource is extracted
+   * classpath resource name they were extracted from. Each resource is extracted
    * to a temp file exactly once per JVM: {@code MpvPlayer.create()} rebuilds a
    * fresh locator chain (and thus a fresh {@link ClasspathNativeLocator}) on
    * every call, and without this memo each call would leave a new temp file
    * behind (all {@code deleteOnExit}-registered, so the accumulation is bounded
    * by JVM lifetime but still unbounded within a long-running process).
    */
-  private static final Map<URL, Path> EXTRACTED = new ConcurrentHashMap<>();
+  private static final Map<String, Path> EXTRACTED = new ConcurrentHashMap<>();
 
   /**
    * Creates a locator for the native library bundled for the current OS and
@@ -112,38 +111,38 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   @Override
   public Optional<String> locate() {
     for (String dir : resourceDirs) {
-      URL resource = getClass().getResource("/natives/" + dir + "/" + fileName);
-      if (resource == null) {
+      String resourceName = "/natives/" + dir + "/" + fileName;
+      if (getClass().getResource(resourceName) == null) {
         continue;
       }
-      return Optional.of(extract(resource, "/natives/" + dir + "/" + fileName).toString());
+      return Optional.of(extract(resourceName).toString());
     }
     return Optional.empty();
   }
 
   /**
-   * Extracts the native library behind the given classpath resource to a temp
-   * file, returning the already-extracted file if this resource was handled
+   * Extracts the native library behind the given classpath resource name to a
+   * temp file, returning the already-extracted file if this name was handled
    * before in this JVM. Extraction is therefore exactly once per resource per
-   * process (see {@link #EXTRACTED}).
+   * process (see {@link #EXTRACTED}). The name is a classpath resource
+   * identifier (always {@code /}-separated), not a file-system path.
    *
-   * @param resource the classpath resource holding the shared library
-   * @param description a human-readable path used only in failure messages
+   * @param resourceName the classpath resource name holding the shared library (leading slash included)
    * @return the extracted temp file
    * @throws UncheckedIOException if the resource cannot be read or written
    */
-  private Path extract(URL resource, String description) {
-    return EXTRACTED.computeIfAbsent(resource, url -> doExtract(url, description));
+  private Path extract(String resourceName) {
+    return EXTRACTED.computeIfAbsent(resourceName, this::doExtract);
   }
 
-  private Path doExtract(URL resource, String description) {
-    try (InputStream in = resource.openStream()) {
+  private Path doExtract(String resourceName) {
+    try (InputStream in = getClass().getResourceAsStream(resourceName)) {
       Path temp = Files.createTempFile(extractionDir(), "jlibmpv", "-" + fileName);
       temp.toFile().deleteOnExit();
       Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
       return temp;
     } catch (IOException e) {
-      throw new UncheckedIOException("Failed to extract bundled libmpv from classpath: " + description, e);
+      throw new UncheckedIOException("Failed to extract bundled libmpv from classpath: " + resourceName, e);
     }
   }
 
