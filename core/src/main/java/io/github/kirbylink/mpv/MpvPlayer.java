@@ -469,15 +469,7 @@ public class MpvPlayer implements AutoCloseable {
       throw new IllegalStateException("mpv_create() failed");
     }
     try {
-      applyBaseOptions();
-      for (String flag : MpvFrameAccurateFlags.flags()) {
-        applyFlag(flag);
-      }
-      // Options the caller added via setOption(); they come after the built-in
-      // ones so a caller option can override a base option of the same name.
-      for (Map.Entry<String, String> option : pendingOptions.entrySet()) {
-        applyOption(option.getKey(), option.getValue());
-      }
+      applyStartupOptions();
       int rc = mpv.mpv_initialize(handle);
       if (rc != 0) {
         throw new IllegalStateException("mpv_initialize() failed: " + rc);
@@ -569,6 +561,23 @@ public class MpvPlayer implements AutoCloseable {
     }
     return "libmpv rejected option '" + name + "' (mpv_set_option_string returned "
         + rc + ")";
+  }
+
+  /**
+   * Applies every option the player configures on the mpv handle before
+   * {@code mpv_initialize} runs: the built-in base options, the frame-accurate
+   * flags, and any options the caller added via {@link #setOption}. Order
+   * matters for last-write-wins: caller options come last, so they can
+   * override a base option of the same name.
+   */
+  private void applyStartupOptions() {
+    applyBaseOptions();
+    for (String flag : MpvFrameAccurateFlags.flags()) {
+      applyFlag(flag);
+    }
+    for (Map.Entry<String, String> option : pendingOptions.entrySet()) {
+      applyOption(option.getKey(), option.getValue());
+    }
   }
 
   /**
