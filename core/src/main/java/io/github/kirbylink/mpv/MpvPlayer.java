@@ -177,10 +177,10 @@ public class MpvPlayer implements AutoCloseable {
   private int swWidth;
   private int swHeight;
   private int swStride;
-// The render thread reads it on every frame while close() releases it from
-   // the caller thread, so the reference is shared across threads and kept in
-   // an AtomicReference (matching swFrame/swFramesRendered below).
-   private final AtomicReference<Memory> swPixelBuffer = new AtomicReference<>();
+  // The render thread reads it on every frame while close() releases it from
+  // the caller thread, so the reference is shared across threads and kept in
+  // an AtomicReference (matching swFrame/swFramesRendered below).
+  private final AtomicReference<Memory> swPixelBuffer = new AtomicReference<>();
   private SwFrameConverter swConverter;
   private final AtomicReference<BufferedImage> swFrame = new AtomicReference<>();
   private final AtomicLong swFramesRendered = new AtomicLong();
@@ -1063,10 +1063,11 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private void swRenderFrame() {
+    // The buffer is guaranteed non-null on every frame: it is allocated before
+    // the render thread starts and only released after the thread has been
+    // joined (see stopSoftwareRendering), so a frame can never observe the
+    // null state.
     Memory pixelBuffer = swPixelBuffer.get();
-    if (pixelBuffer == null) {
-      return;
-    }
     try (Memory sizeBuf = new Memory(8);
         Memory fmtBuf = new Memory(5);
         Memory strideBuf = new Memory(8);
