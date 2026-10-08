@@ -154,6 +154,10 @@ class MpvPlayerSoftwareRenderTest {
 
     Memory buffer = player.getSwPixelBuffer();
     assertThat(buffer).isNotNull();
+    // Let the render thread perform at least one render pass so the
+    // pixel-writing stub is exercised (and thus not "unnecessary"); this
+    // mirrors shouldStopRenderThread_andFreeContext_whenClose.
+    await().atMost(5, TimeUnit.SECONDS).until(() -> player.getSwFramesRendered() > 0);
 
     player.close();
 
