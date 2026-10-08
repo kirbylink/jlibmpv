@@ -177,7 +177,10 @@ public class MpvPlayer implements AutoCloseable {
   private int swWidth;
   private int swHeight;
   private int swStride;
-  private Memory swPixelBuffer;
+  // The render thread reads it on every frame while close() releases it from
+  // the caller thread, so the reference is shared across threads and kept in
+  // an AtomicReference (matching swFrame/swFramesRendered below).
+  private final AtomicReference<Memory> swPixelBuffer = new AtomicReference<>();
   private SwFrameConverter swConverter;
   private final AtomicReference<BufferedImage> swFrame = new AtomicReference<>();
   private final AtomicLong swFramesRendered = new AtomicLong();
@@ -1010,8 +1013,10 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private void startSoftwareRendering() {
-    swPixelBuffer = new Memory((long) swStride * swHeight);
     createSoftwareRenderContext();
+    // The buffer is allocated only once the render context exists: a failed
+    // context creation must not leave a native buffer behind.
+    swPixelBuffer.set(new Memory((long) swStride * swHeight));
     swRenderThread = new Thread(this::swRenderLoop, "mpv-sw-render");
     swRenderThread.setDaemon(true);
     swRenderThread.start();
@@ -1058,6 +1063,11 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private void swRenderFrame() {
+    // The buffer is guaranteed non-null on every frame: it is allocated before
+    // the render thread starts and only released after the thread has been
+    // joined (see stopSoftwareRendering), so a frame can never observe the
+    // null state.
+    Memory pixelBuffer = swPixelBuffer.get();
     try (Memory sizeBuf = new Memory(8);
         Memory fmtBuf = new Memory(5);
         Memory strideBuf = new Memory(8);
@@ -1069,7 +1079,7 @@ public class MpvPlayer implements AutoCloseable {
               Libmpv.MPV_RENDER_PARAM_SW_STRIDE,
               Libmpv.MPV_RENDER_PARAM_SW_POINTER,
               Libmpv.MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME},
-            new Pointer[] {sizeBuf, fmtBuf, strideBuf, swPixelBuffer, blockBuf})) {
+            new Pointer[] {sizeBuf, fmtBuf, strideBuf, pixelBuffer, blockBuf})) {
       sizeBuf.setInt(0, swWidth);
       sizeBuf.setInt(4, swHeight);
       fmtBuf.setString(0, SW_FORMAT_BGR0);
@@ -1079,7 +1089,7 @@ public class MpvPlayer implements AutoCloseable {
       int rc = mpv.mpv_render_context_render(renderCtx, params);
       swLastRenderRc = rc;
       if (rc == 0) {
-        swFrame.set(swConverter.convert(swPixelBuffer));
+        swFrame.set(swConverter.convert(pixelBuffer));
         swFramesRendered.incrementAndGet();
       }
     }
@@ -1132,6 +1142,12 @@ public class MpvPlayer implements AutoCloseable {
         Thread.currentThread().interrupt();
       }
       swRenderThread = null;
+    }
+    Memory pixelBuffer = swPixelBuffer.getAndSet(null);
+    if (pixelBuffer != null) {
+      // The render thread is joined above, so no render call can still touch
+      // the buffer: closing it releases the native memory deterministically.
+      pixelBuffer.close();
     }
     if (renderCtx != null) {
       mpv.mpv_render_context_free(renderCtx);
@@ -1329,5 +1345,18 @@ public class MpvPlayer implements AutoCloseable {
    */
   boolean isRunning() {
     return running.get();
+  }
+
+  /**
+   * Returns the software pixel buffer the render thread writes into, or
+   * {@code null} until software rendering has started and after it has been
+   * stopped. Package-private test seam so the buffer lifecycle (allocation on
+   * initialize, release on close) can be asserted without reaching into the
+   * native memory.
+   *
+   * @return the current software pixel buffer, or null
+   */
+  Memory getSwPixelBuffer() {
+    return swPixelBuffer.get();
   }
 }
