@@ -1,6 +1,7 @@
 package io.github.kirbylink.mpv;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -140,6 +141,41 @@ class MpvPlayerSoftwareRenderTest {
         .pollInterval(25, TimeUnit.MILLISECONDS)
         .until(() -> player.getSwFramesRendered() == afterClose);
     assertThat(player.getSwFramesRendered()).isEqualTo(afterClose);
+  }
+
+  @Test
+  void shouldReleasePixelBuffer_whenClose() {
+    player = newPlayerWithSoftwareApi();
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    stubRenderWritingPixel(0, 0, 0, 0, 255);
+    player.initialize();
+
+    Memory buffer = player.getSwPixelBuffer();
+    assertThat(buffer).isNotNull();
+
+    player.close();
+
+    // close() frees the native buffer deterministically (render thread joined
+    // first), so the field must be null afterwards and a second close() a
+    // no-op that does not attempt to free it again.
+    assertThat(player.getSwPixelBuffer()).isNull();
+    assertThatCode(() -> player.close()).doesNotThrowAnyException();
+  }
+
+  @Test
+  void shouldNotAllocatePixelBuffer_whenSoftwareRenderContextCreationFails() {
+    player = newPlayerWithSoftwareApi();
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    renderContextCreateResult = -1;
+
+    assertThatThrownBy(() -> player.initialize())
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(player.getSwPixelBuffer()).isNull();
   }
 
   @Test

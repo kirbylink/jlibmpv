@@ -177,7 +177,10 @@ public class MpvPlayer implements AutoCloseable {
   private int swWidth;
   private int swHeight;
   private int swStride;
-  private Memory swPixelBuffer;
+  // volatile: the render thread reads it on every frame while close() nulls it
+  // from the caller thread, so the write must be visible to a reader that may
+  // still be winding down.
+  private volatile Memory swPixelBuffer;
   private SwFrameConverter swConverter;
   private final AtomicReference<BufferedImage> swFrame = new AtomicReference<>();
   private final AtomicLong swFramesRendered = new AtomicLong();
@@ -1010,8 +1013,10 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   private void startSoftwareRendering() {
-    swPixelBuffer = new Memory((long) swStride * swHeight);
     createSoftwareRenderContext();
+    // The buffer is allocated only once the render context exists: a failed
+    // context creation must not leave a native buffer behind.
+    swPixelBuffer = new Memory((long) swStride * swHeight);
     swRenderThread = new Thread(this::swRenderLoop, "mpv-sw-render");
     swRenderThread.setDaemon(true);
     swRenderThread.start();
@@ -1132,6 +1137,12 @@ public class MpvPlayer implements AutoCloseable {
         Thread.currentThread().interrupt();
       }
       swRenderThread = null;
+    }
+    if (swPixelBuffer != null) {
+      // The render thread is joined above, so no render call can still touch
+      // the buffer: closing it releases the native memory deterministically.
+      swPixelBuffer.close();
+      swPixelBuffer = null;
     }
     if (renderCtx != null) {
       mpv.mpv_render_context_free(renderCtx);
@@ -1329,5 +1340,18 @@ public class MpvPlayer implements AutoCloseable {
    */
   boolean isRunning() {
     return running.get();
+  }
+
+  /**
+   * Returns the software pixel buffer the render thread writes into, or
+   * {@code null} until software rendering has started and after it has been
+   * stopped. Package-private test seam so the buffer lifecycle (allocation on
+   * initialize, release on close) can be asserted without reaching into the
+   * native memory.
+   *
+   * @return the current software pixel buffer, or null
+   */
+  Memory getSwPixelBuffer() {
+    return swPixelBuffer;
   }
 }
