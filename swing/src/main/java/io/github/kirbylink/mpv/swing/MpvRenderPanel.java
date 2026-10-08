@@ -372,6 +372,7 @@ public class MpvRenderPanel extends JPanel {
   /**
    * Stops the redraw timer and removes the canvas. The GL {@code dispose()}
    * callback releases the mpv render context on the owning GL thread.
+   * Idempotent.
    */
   public void stop() {
     if (redrawTimer != null) {
@@ -382,5 +383,20 @@ public class MpvRenderPanel extends JPanel {
       remove(canvas);
       canvas = null;
     }
+  }
+
+  /**
+   * Tears the panel down when it is removed from a container, so closing the
+   * owning window (which removes the panel as part of the frame teardown)
+   * releases the mpv render context on the GL thread before the caller
+   * destroys the mpv handle in {@link MpvPlayer#close()}. Without this, an
+   * application that closes the player without calling {@link #stop()} first
+   * would leave the render context attached to a handle that gets destroyed
+   * while the GL thread still references it.
+   */
+  @Override
+  public void removeNotify() {
+    super.removeNotify();
+    stop();
   }
 }

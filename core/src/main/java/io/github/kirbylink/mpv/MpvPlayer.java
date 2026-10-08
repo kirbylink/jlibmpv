@@ -61,7 +61,13 @@ import lombok.extern.slf4j.Slf4j;
  * marks the player for teardown and waits for that GL-thread teardown to finish; if
  * no GL canvas was ever created (e.g. the dialog is torn down before the canvas was
  * realized) it performs the teardown itself on the caller thread. This keeps the
- * ordering race-free: the very act of disposing the panel completes the teardown.</p>
+ * ordering race-free: the very act of disposing the panel completes the teardown.
+ * If the render context is still attached when {@link #close()} gives up waiting
+ * (the render panel was not stopped first), the handle is deliberately not
+ * destroyed: doing so would leave the GL thread to free a render context that
+ * references a dead handle. The destruction is then deferred to
+ * {@link #onGlDispose()}, which destroys the handle on the GL thread directly
+ * after the render context is freed.</p>
  */
 @Slf4j
 public class MpvPlayer implements AutoCloseable {
@@ -191,6 +197,19 @@ public class MpvPlayer implements AutoCloseable {
    * created the wait is skipped.
    */
   private final CountDownLatch renderCtxTeardownDone = new CountDownLatch(1);
+  /**
+   * Set when {@link #close()} times out waiting for the GL thread to release
+   * the render context and keeps the handle alive; {@link #onGlDispose()} then
+   * destroys the handle itself. Only the two methods that may destroy the
+   * handle read and write it, and the destroy itself is guarded by
+   * {@link #handleLock}.
+   */
+  private volatile boolean handleDestructionDeferred = false;
+  // Separate lock for destroying the mpv handle: close() holds the class
+  // monitor while waiting for the GL teardown, so the destroy must not need
+  // that monitor (onGlDispose() runs on the GL thread, which may be blocked
+  // behind close() for up to the wait timeout).
+  private final Object handleLock = new Object();
 
   /**
    * Background executor that runs {@link #close()} for {@link #closeAsync()}
@@ -600,10 +619,15 @@ public class MpvPlayer implements AutoCloseable {
    * thread to release it; if no render context was ever created it proceeds
    * immediately. Idempotent.
    *
-   * <p>This is the single place the native handle is destroyed. In the normal
-   * (GL-backed) flow the render panel's {@code stop()} removes the canvas, whose
-   * {@code dispose()} callback calls {@link #onGlDispose()}, after which the caller
-   * invokes this method.</p>
+   * <p>Normally this is the single place the native handle is destroyed: in the
+   * GL-backed flow the render panel's {@code stop()} removes the canvas, whose
+   * {@code dispose()} callback calls {@link #onGlDispose()}, after which the
+   * caller invokes this method. The exception is a caller that closes the player
+   * without stopping the render panel: after the wait times out the handle is
+   * intentionally kept alive, because destroying it would leave the GL thread to
+   * free a render context that references a dead handle (use-after-free). The
+   * destruction is then deferred to {@link #onGlDispose()}, which destroys the
+   * handle on the GL thread directly after the render context is freed.</p>
    */
   @Override
   public synchronized void close() {
@@ -622,20 +646,38 @@ public class MpvPlayer implements AutoCloseable {
       if (renderApi == MpvConfig.RenderApi.SOFTWARE) {
         stopSoftwareRendering();
       }
+      boolean releasedInTime = false;
       if (renderCtxReady) {
         // The render context is still owned by the GL thread; wait for it to be
         // freed before destroying the handle that the render context references.
+        // An interrupted wait counts as "not released": the context may still
+        // be attached, so the safe path is to defer, not to destroy.
         try {
-          if (!renderCtxTeardownDone.await(2, TimeUnit.SECONDS)) {
-            log.warn("MpvPlayer.close(): render context not released in time; destroying handle anyway");
-          }
+          releasedInTime = renderCtxTeardownDone.await(2, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
         }
       }
-      mpv.mpv_terminate_destroy(handle);
-      handle = null;
-      initialized.set(false);
+      synchronized (handleLock) {
+        if (renderCtxReady && !releasedInTime) {
+          // The render context is still attached to the handle (the wait timed
+          // out or was interrupted); destroying the handle now would leave the
+          // GL thread to free a render context that references a dead handle.
+          // Defer the destruction to onGlDispose(), which runs on the owning GL
+          // thread directly after the free. The renderCtxReady re-check under
+          // the lock also covers the race in which the GL thread frees the
+          // context between the wait and this point: in that case the deferred
+          // flag is still false when onGlDispose() looks at it, so the destroy
+          // is taken here instead.
+          handleDestructionDeferred = true;
+          log.warn(
+              "MpvPlayer.close(): render context not released in time; the render"
+                  + " panel was not stopped first. The mpv handle is destroyed by"
+                  + " onGlDispose() once the GL thread releases the render context.");
+          return;
+        }
+        destroyHandle();
+      }
     } finally {
       // Release the stop executor on every path (including the handle==null
       // early return and the failure paths) so a closed player does not keep a
@@ -1191,6 +1233,12 @@ public class MpvPlayer implements AutoCloseable {
    * Releases the mpv OpenGL render context. Must be called from the JOGL
    * {@code dispose()} callback of the render panel, where the GL
    * context that owns the render context is still current.
+   *
+   * <p>If {@link #close()} already timed out waiting for this release (the
+   * render panel was stopped only after the player was closed), it also
+   * destroys the mpv handle here — on this GL thread, directly after the
+   * render context that references it is gone — instead of leaving a dead
+   * handle behind.</p>
    */
   public void onGlDispose() {
     if (renderCtx != null) {
@@ -1204,6 +1252,31 @@ public class MpvPlayer implements AutoCloseable {
       // waiting for a GL thread that will never free anything.
       renderCtxTeardownDone.countDown();
     }
+    synchronized (handleLock) {
+      if (handleDestructionDeferred) {
+        // close() ran first, timed out waiting for this free, and kept the
+        // handle alive: destroy it now, on the GL thread, directly after the
+        // render context that references it is gone. The check and the destroy
+        // are under the same lock as the decision in close(), so the deferred
+        // handle is destroyed by exactly one of the two.
+        destroyHandle();
+      }
+    }
+  }
+
+  /**
+   * Destroys the mpv handle and marks the player as uninitialized. Runs under
+   * {@link #handleLock}, which {@link #close()} and {@link #onGlDispose()}
+   * both hold while deciding who destroys, so a double destroy is impossible
+   * and the null check only absorbs redundant calls.
+   */
+  private void destroyHandle() {
+    if (handle == null) {
+      return;
+    }
+    mpv.mpv_terminate_destroy(handle);
+    handle = null;
+    initialized.set(false);
   }
 
   /**

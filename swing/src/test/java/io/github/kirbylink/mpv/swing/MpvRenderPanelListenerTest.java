@@ -251,6 +251,30 @@ class MpvRenderPanelListenerTest {
   }
 
   @Nested
+  class RemoveNotify {
+
+    @Test
+    void shouldStop_whenPanelIsRemovedFromScreen() {
+      MpvRenderPanel panel = org.mockito.Mockito.spy(new MpvRenderPanel(player));
+
+      panel.removeNotify();
+
+      verify(panel).stop();
+    }
+
+    @Test
+    void shouldStopAgain_whenPanelIsRemovedTwice() {
+      MpvRenderPanel panel = org.mockito.Mockito.spy(new MpvRenderPanel(player));
+
+      panel.removeNotify();
+      panel.removeNotify();
+
+      // stop() must stay idempotent: a second removal must not throw.
+      verify(panel, times(2)).stop();
+    }
+  }
+
+  @Nested
   class EnsureOffscreenFbo {
 
     @Test

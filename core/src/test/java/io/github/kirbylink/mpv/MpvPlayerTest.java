@@ -86,6 +86,10 @@ class MpvPlayerTest {
 
   @AfterEach
   void tearDown() {
+    // This test class uses the OpenGL render API: the GL dispose that the
+    // render panel would issue on the GL thread is simulated here so close()
+    // never has to wait out its teardown timeout.
+    player.onGlDispose();
     player.close();
   }
 
@@ -783,7 +787,7 @@ class MpvPlayerTest {
   }
 
   @Test
-  void shouldRestoreInterrupt_whenCloseWaitsOnRenderContextTeardown() {
+  void shouldDeferHandleDestruction_whenCloseWaitsOnRenderContextTeardown() {
     stubCreate();
     stubWaitEvent();
     stubRenderContextCreate();
@@ -795,8 +799,34 @@ class MpvPlayerTest {
 
     player.close();
 
-    verify(mpv).mpv_terminate_destroy(handle);
+    // Destroying the handle while the render context still references it would
+    // be a use-after-free, so close() must keep the handle alive...
+    verify(mpv, never()).mpv_terminate_destroy(handle);
+    assertThat(player.isRenderCtxReady()).isTrue();
     assertThat(Thread.interrupted()).isTrue();
+
+    // ...and the GL-thread dispose that follows destroys the deferred handle.
+    player.onGlDispose();
+
+    verify(mpv).mpv_terminate_destroy(handle);
+    assertThat(player.isRenderCtxReady()).isFalse();
+  }
+
+  @Test
+  void shouldDeferHandleDestruction_whenCloseTimesOutWaitingForGlDispose() {
+    stubCreate();
+    stubWaitEvent();
+    stubRenderContextCreate();
+    player.initialize();
+    player.onGlInit();
+
+    player.close(); // waits out the 2 s teardown timeout
+
+    verify(mpv, never()).mpv_terminate_destroy(handle);
+
+    player.onGlDispose();
+
+    verify(mpv, times(1)).mpv_terminate_destroy(handle);
   }
 
   // ------------------------------------------------------------------
