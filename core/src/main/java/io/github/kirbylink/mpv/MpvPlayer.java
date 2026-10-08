@@ -12,7 +12,9 @@ import io.github.kirbylink.mpv.locator.OsDefaultLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -167,6 +169,12 @@ public class MpvPlayer implements AutoCloseable {
   // because the setter is not synchronized while initialize() (synchronized) reads
   // it, so the two calls may happen on different threads.
   private volatile boolean startPaused = true;
+  // Options added via setOption() before initialize(), applied to the mpv
+  // handle during initialize() right after the built-in base options. A
+  // LinkedHashMap keeps the caller's ordering visible, which matters when
+  // several options interact. Written by setOption() and read by initialize(),
+  // both synchronized on this, so the entries are visible across threads.
+  private final Map<String, String> pendingOptions = new LinkedHashMap<>();
   private Pointer handle;
   private Pointer renderCtx;
   private volatile boolean renderCtxReady = false;
@@ -283,6 +291,33 @@ public class MpvPlayer implements AutoCloseable {
    */
   public void setStartPaused(boolean paused) {
     this.startPaused = paused;
+  }
+
+  /**
+   * Adds a libmpv option that is applied during {@link #initialize()}.
+   *
+   * <p>libmpv only accepts option changes between creating the handle and
+   * calling {@code mpv_initialize} (which this player does inside
+   * {@link #initialize()}), so this method stores the option and
+   * {@link #initialize()} passes it to the handle right after the built-in
+   * base options. A later call with the same name overrides the earlier one;
+   * ordering is preserved for different names. A call after
+   * {@link #initialize()} throws because the window for options is closed by
+   * then.</p>
+   *
+   * <p>The option name is validated by the loaded library at apply time: an
+   * option the library rejects is logged as a warning and does not prevent
+   * initialization, mirroring the built-in base options.</p>
+   *
+   * @param name  the mpv option name, e.g. {@code "volume"}
+   * @param value the option value, e.g. {@code "80"}
+   * @throws IllegalStateException if the player is already initialized
+   */
+  public synchronized void setOption(String name, String value) {
+    if (initialized.get()) {
+      throw new IllegalStateException("MpvPlayer is already initialized");
+    }
+    pendingOptions.put(name, value);
   }
 
   /**
@@ -438,6 +473,11 @@ public class MpvPlayer implements AutoCloseable {
       for (String flag : MpvFrameAccurateFlags.flags()) {
         applyFlag(flag);
       }
+      // Options the caller added via setOption(); they come after the built-in
+      // ones so a caller option can override a base option of the same name.
+      for (Map.Entry<String, String> option : pendingOptions.entrySet()) {
+        applyOption(option.getKey(), option.getValue());
+      }
       int rc = mpv.mpv_initialize(handle);
       if (rc != 0) {
         throw new IllegalStateException("mpv_initialize() failed: " + rc);
@@ -537,19 +577,19 @@ public class MpvPlayer implements AutoCloseable {
    * stripped, and the file is kept open at the end of playback.
    */
   private void applyBaseOptions() {
-    setOption("config", "no");
-    setOption("input-default-bindings", "no");
-    setOption("input-vo-keyboard", "no");
-    setOption("osc", "no");
-    setOption("keep-open", "yes");
-    setOption("term-status", "no");
-    setOption("term-osd-bar", "no");
+    applyOption("config", "no");
+    applyOption("input-default-bindings", "no");
+    applyOption("input-vo-keyboard", "no");
+    applyOption("osc", "no");
+    applyOption("keep-open", "yes");
+    applyOption("term-status", "no");
+    applyOption("term-osd-bar", "no");
     // Start paused (ManualCut) or auto-playing (preview), decided by the caller.
-    setOption(PROP_PAUSE, startPaused ? "yes" : "no");
+    applyOption(PROP_PAUSE, startPaused ? "yes" : "no");
     // Route mpv's video output to OUR render context instead of a standalone
     // video output. Without this mpv picks its own VO and opens its own
     // window. Must be set before mpv_initialize() (it is an init-time option).
-    setOption("vo", "libmpv");
+    applyOption("vo", "libmpv");
   }
 
   /**
@@ -563,7 +603,7 @@ public class MpvPlayer implements AutoCloseable {
     int eq = body.indexOf('=');
     String name = eq >= 0 ? body.substring(0, eq) : body;
     String value = eq >= 0 ? body.substring(eq + 1) : "yes";
-    setOption(name, value);
+    applyOption(name, value);
   }
 
   /**
@@ -577,7 +617,7 @@ public class MpvPlayer implements AutoCloseable {
    * @param name the option name
    * @param value the option value
    */
-  private void setOption(String name, String value) {
+  private void applyOption(String name, String value) {
     int rc = mpv.mpv_set_option_string(handle, name, value);
     String warning = rejectedOptionWarning(name, rc);
     if (warning != null) {
@@ -591,7 +631,13 @@ public class MpvPlayer implements AutoCloseable {
    * created inside the GL {@code init()} callback (mpv starts decoding and
    * playing audio as soon as the render context exists).
    *
-   * @param filePath absolute path of the file to load
+   * <p>The path may also point to an MPV EDL file ({@code .edl} /
+   * {@code -edl.json}): mpv parses EDL natively and plays the listed sections
+   * back-to-back, so no extra API is needed to play an EDL. Use the
+   * {@code jlibmpv-edl} module to derive the corresponding timeline
+   * (segment) geometry for a UI.</p>
+   *
+   * @param filePath absolute path of the file (or EDL) to load
    * @throws IllegalStateException if the player is not initialized
    */
   public void loadFile(String filePath) {

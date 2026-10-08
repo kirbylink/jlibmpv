@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -297,6 +299,70 @@ class MpvPlayerTest {
     // initialization must not tear the handle down.
     assertThatCode(() -> player.initialize()).doesNotThrowAnyException();
     verify(mpv, never()).mpv_terminate_destroy(any());
+  }
+
+  // ------------------------------------------------------------------
+  // public option API (setOption)
+  // ------------------------------------------------------------------
+
+  @Test
+  void shouldApplyOption_whenSetBeforeInitialize() {
+    stubCreate();
+    stubWaitEvent();
+    player.setOption("volume", "80");
+
+    player.initialize();
+
+    verify(mpv).mpv_set_option_string(handle, "volume", "80");
+  }
+
+  @Test
+  void shouldBufferOption_only_whenNotYetInitialized() {
+    // setOption() has no handle to talk to before initialize() creates one, so
+    // it must only buffer the option: no native call may happen yet.
+    player.setOption("volume", "80");
+
+    verify(mpv, never()).mpv_set_option_string(any(), anyString(), anyString());
+  }
+
+  @Test
+  void shouldThrow_whenSetOptionAfterInitialize() {
+    stubCreate();
+    stubWaitEvent();
+    player.initialize();
+
+    assertThatThrownBy(() -> player.setOption("volume", "80"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("already initialized");
+  }
+
+  @Test
+  void shouldOverrideEarlierOption_whenSameNameSetTwice() {
+    stubCreate();
+    stubWaitEvent();
+    player.setOption("volume", "80");
+    player.setOption("volume", "50");
+
+    player.initialize();
+
+    verify(mpv, never()).mpv_set_option_string(handle, "volume", "80");
+    verify(mpv).mpv_set_option_string(handle, "volume", "50");
+  }
+
+  @Test
+  void shouldLetCallerOptionOverrideBaseOption_whenSameName() {
+    stubCreate();
+    stubWaitEvent();
+    // keep-open is part of the built-in base options (applied as "yes"); a
+    // caller option with the same name is applied afterwards, so it must be
+    // the last write and therefore the effective value.
+    player.setOption("keep-open", "no");
+
+    player.initialize();
+
+    InOrder inOrder = inOrder(mpv);
+    inOrder.verify(mpv).mpv_set_option_string(handle, "keep-open", "yes");
+    inOrder.verify(mpv).mpv_set_option_string(handle, "keep-open", "no");
   }
 
   // ------------------------------------------------------------------
