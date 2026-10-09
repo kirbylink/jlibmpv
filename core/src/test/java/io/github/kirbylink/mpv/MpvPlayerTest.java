@@ -295,8 +295,21 @@ class MpvPlayerTest {
     stubWaitEvent();
     when(mpv.mpv_set_option_string(any(), anyString(), anyString())).thenReturn(-1);
 
-    // A rejected option is only warned about, not treated as fatal, so
+    // A rejected option is only logged, not treated as fatal, so
     // initialization must not tear the handle down.
+    assertThatCode(() -> player.initialize()).doesNotThrowAnyException();
+    verify(mpv, never()).mpv_terminate_destroy(any());
+  }
+
+  @Test
+  void shouldInitializeWithoutFailure_whenAnOptionIsUnknownToTheBuild() {
+    stubCreate();
+    stubWaitEvent();
+    when(mpv.mpv_set_option_string(any(), anyString(), anyString()))
+        .thenReturn(Libmpv.MPV_ERROR_OPTION_NOT_FOUND);
+
+    // An option that the build does not know (e.g. osc in a Lua-less build)
+    // is only logged at debug level, not treated as fatal.
     assertThatCode(() -> player.initialize()).doesNotThrowAnyException();
     verify(mpv, never()).mpv_terminate_destroy(any());
   }
