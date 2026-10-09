@@ -77,7 +77,9 @@ public class MpvRenderPanel extends JPanel {
   // application decides what to do (show a dialog, fall back to software
   // rendering, or — for a standalone process — exit). No handler means
   // "log and stay up", because a library must never terminate its host app.
-  private StartupFailureHandler startupFailureHandler;
+  // Transient like the player: a serialization round trip would not restore a
+  // meaningful handler, so it is not part of the panel's persistent state.
+  private transient StartupFailureHandler startupFailureHandler;
 
   /**
    * Creates a render panel for the given player. The panel is a container
