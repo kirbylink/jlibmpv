@@ -26,13 +26,9 @@ The format is based on [Semantic Versioning](https://semver.org/).
 - Runnable examples fat jar with an interactive player (`InteractivePlayer`): a single
   `java -jar` entry point that plays a given file and maps the common player operations
   (play/pause, seek, frame step) onto keyboard keys, doubling as a living API reference.
-
-### Changed
-
-- When the video pipeline fails to start (for example no usable OpenGL context, or a
-  failed render-context creation), `MpvRenderPanel` now logs a clear, actionable message
-  and reports the failure on the EDT through a settable `StartupFailureHandler`, instead
-  of leaving a black window. The library never terminates the JVM by itself — the host
-  application decides what to do (e.g. show a message and stay up, fall back to software
-  rendering, or, for a standalone process, exit). The examples install a "log and exit"
-  handler, so their previous behavior is preserved.
+- When the OpenGL video pipeline fails to start (for example no usable OpenGL context,
+  or a failed render-context creation), `MpvRenderPanel` reports the failure on the EDT
+  through a settable `StartupFailureHandler` instead of leaving a black window. The
+  library never terminates the JVM by itself — the host application decides what to do
+  (show a message and stay up, fall back to software rendering, or, for a standalone
+  process, exit). The examples install a "log and exit" handler.
