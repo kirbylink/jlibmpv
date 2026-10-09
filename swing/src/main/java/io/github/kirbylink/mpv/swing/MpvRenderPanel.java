@@ -67,6 +67,11 @@ public class MpvRenderPanel extends JPanel {
   private int offscreenWidth = 0;
   private int offscreenHeight = 0;
   private boolean fboAllocationFailed = false;
+  // Set on the GL thread once a startup failure has been reported. The exit is
+  // scheduled on the EDT, so the redraw timer can still fire display() before
+  // the JVM actually terminates; this flag keeps those late frames from
+  // calling into GL with an under-featured context (which would throw).
+  private volatile boolean startupFailed = false;
 
   /**
    * Creates a render panel for the given player. The panel is a container
@@ -143,7 +148,7 @@ public class MpvRenderPanel extends JPanel {
               + " --sw (software rendering).",
           version, renderer);
       gl.glClearColor(0f, 0f, 0f, 1f);
-      onStartupFailure();
+      failStartup();
       return;
     }
     try {
@@ -154,8 +159,23 @@ public class MpvRenderPanel extends JPanel {
       // exception would print a raw stack trace to stderr and leave the
       // player half initialized. Log it properly and shut down instead.
       log.error("Failed to start the video pipeline: {}", e.getMessage(), e);
-      onStartupFailure();
+      failStartup();
     }
+  }
+
+  /**
+   * Marks the startup as failed and schedules the shutdown, from the GL thread.
+   * The flag is set synchronously so that the redraw timer, which keeps firing
+   * until the (scheduled) exit, never calls into GL with an under-featured or
+   * missing context; the exit itself runs on the EDT as in
+   * {@link #onStartupFailure()}.
+   */
+  private void failStartup() {
+    startupFailed = true;
+    if (redrawTimer != null) {
+      redrawTimer.stop();
+    }
+    onStartupFailure();
   }
 
   /**
@@ -202,6 +222,15 @@ public class MpvRenderPanel extends JPanel {
    * @param drawable the canvas being redrawn
    */
   void glDisplay(GLAutoDrawable drawable) {
+    // A startup failure (too-old context or render-context creation error)
+    // has been reported and the exit is being scheduled. The redraw timer can
+    // still deliver one or two display() calls before the JVM terminates, and
+    // JOGL's GL object advertises every GL interface regardless of the actual
+    // context level, so calling into it (e.g. glGenFramebuffers) throws. Skip
+    // before touching GL.
+    if (startupFailed) {
+      return;
+    }
     // mpv needs a 3.0+ context; if JOGL could only provide an older
     // context there is nothing mpv can render into, so skip the frame.
     if (!(drawable.getGL() instanceof GL3)) {
