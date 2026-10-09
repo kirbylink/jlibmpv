@@ -5,10 +5,12 @@ import io.github.kirbylink.mpv.MpvPlayer;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.OsDefaultLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
+import io.github.kirbylink.mpv.swing.GlStartupHint;
 import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import io.github.kirbylink.mpv.swing.MpvSwImagePanel;
 import java.util.List;
 import javax.swing.JFrame;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 import org.slf4j.Logger;
@@ -76,8 +78,7 @@ public final class QuickStart {
     player.addTimeListener(
         seconds -> log.info("time: {}s", Math.round(seconds * 100) / 100.0));
 
-    javax.swing.JPanel panel =
-        software ? new MpvSwImagePanel(player) : new MpvRenderPanel(player);
+    JPanel panel = software ? new MpvSwImagePanel(player) : new MpvRenderPanel(player);
     if (panel instanceof MpvSwImagePanel swPanel) {
       swPanel.start();
     } else if (panel instanceof MpvRenderPanel glPanel) {
@@ -89,20 +90,55 @@ public final class QuickStart {
     frame.add(panel);
     frame.setSize(960, 540);
     frame.setLocationRelativeTo(null);
-    frame.setVisible(true);
+    try {
+      frame.setVisible(true);
+    } catch (RuntimeException e) {
+      abortStartup(e, panel, player);
+      return;
+    }
 
     frame.addWindowListener(
         new java.awt.event.WindowAdapter() {
           @Override
           public void windowClosed(java.awt.event.WindowEvent e) {
-            if (panel instanceof MpvSwImagePanel swPanel) {
-              swPanel.stop();
-            } else if (panel instanceof MpvRenderPanel glPanel) {
-              glPanel.stop();
-            }
+            stopPanel(panel);
             player.close();
             System.exit(0);
           }
         });
+  }
+
+  /**
+   * Reacts to the video window failing to open (typically an OpenGL
+   * GraphicsConfiguration the JVM cannot create). Logs the failure plus a
+   * platform-specific hint, stops the render panel, closes the player and exits
+   * with a non-zero code instead of leaving a half-realized window.
+   *
+   * @param failure the exception thrown while showing the frame
+   * @param panel the render panel to stop
+   * @param player the player to close
+   */
+  private static void abortStartup(RuntimeException failure, JPanel panel, MpvPlayer player) {
+    log.error("Could not open the video window: {}", failure.getMessage());
+    String hint = GlStartupHint.hintFor(failure);
+    if (!hint.isEmpty()) {
+      log.error(hint);
+    }
+    stopPanel(panel);
+    player.close();
+    System.exit(1);
+  }
+
+  /**
+   * Stops the render panel (software or OpenGL), whichever was created.
+   *
+   * @param panel the panel to stop, or null to be a no-op
+   */
+  private static void stopPanel(JPanel panel) {
+    if (panel instanceof MpvSwImagePanel swPanel) {
+      swPanel.stop();
+    } else if (panel instanceof MpvRenderPanel glPanel) {
+      glPanel.stop();
+    }
   }
 }
