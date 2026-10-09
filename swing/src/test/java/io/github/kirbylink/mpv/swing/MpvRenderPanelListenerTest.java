@@ -143,6 +143,25 @@ class MpvRenderPanelListenerTest {
   class GlDisplay {
 
     @Test
+    void shouldSkipFrame_whenStartupPreviouslyFailed() {
+      // A too-old context makes glInit report a startup failure. The redraw
+      // timer can still deliver a display() call before the scheduled exit
+      // runs, and that call must not touch GL at all (the JOGL GL object
+      // advertises every interface, so e.g. glGenFramebuffers would throw).
+      when(drawable.getGL()).thenReturn(gl3);
+      when(gl3.glGetString(GL.GL_VERSION)).thenReturn("1.1.0");
+      when(gl3.glGetString(GL.GL_RENDERER)).thenReturn("GDI Generic");
+      panel.glInit(drawable);
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3, never()).glGenFramebuffers(anyInt(), any());
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
     void shouldSkipFrame_whenContextIsNotGl3() {
       // A GL implementation that is not a GL3 context (e.g. a legacy 2.1
       // compatibility context). A small proxy is used instead of mocking the
