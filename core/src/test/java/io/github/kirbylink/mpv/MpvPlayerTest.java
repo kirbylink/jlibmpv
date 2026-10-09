@@ -23,6 +23,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -1032,6 +1033,21 @@ class MpvPlayerTest {
 
     await().until(() -> player.getCachedTime() == 1.0);
     assertThat(player.getCachedTime()).isEqualTo(1.0);
+  }
+
+  @Test
+  void shouldDecodeLogTextAsUtf8_regardlessOfPlatformCharset() {
+    // libmpv emits UTF-8; a multibyte glyph (the "black circle" track marker)
+    // must survive decoding even where the platform charset is not UTF-8.
+    // "⚫" encoded as UTF-8 is E2 9A AB; write the raw bytes so the assertion is
+// independent of the JVM's default charset (the bug the fix guards against).
+    Memory text = new Memory(4);
+    text.setByte(0, (byte) 0xE2);
+    text.setByte(1, (byte) 0x9A);
+    text.setByte(2, (byte) 0xAB);
+    text.setByte(3, (byte) 0x00);
+
+    assertThat(MpvPlayer.decodeString(text)).isEqualTo("⚫");
   }
 
   @Test

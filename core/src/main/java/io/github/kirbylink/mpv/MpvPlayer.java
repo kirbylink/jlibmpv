@@ -11,6 +11,7 @@ import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.OsDefaultLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
 import java.awt.image.BufferedImage;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -839,6 +840,20 @@ public class MpvPlayer implements AutoCloseable {
     return ptr == null || Pointer.nativeValue(ptr) == 0L;
   }
 
+  /**
+   * Decodes a NUL-terminated C string from a native pointer as UTF-8. libmpv's
+   * client API hands back UTF-8 strings (log message text, property names, ...);
+   * JNA's {@code getString} defaults to the platform encoding, which mangles
+   * non-ASCII text (e.g. the "⚫" track glyph) on systems like Windows where the
+   * code page is not UTF-8.
+   *
+   * @param ptr the pointer to a NUL-terminated C string
+   * @return the decoded string, or the empty string for a NULL pointer
+   */
+  static String decodeString(Pointer ptr) {
+    return isNullPtr(ptr) ? "" : ptr.getString(0, StandardCharsets.UTF_8.name());
+  }
+
   private void eventLoop() {
     boolean firstIteration = true;
     while (running.get()) {
@@ -879,8 +894,8 @@ public class MpvPlayer implements AutoCloseable {
     Libmpv.mpv_event_log_message msg =
         com.sun.jna.Structure.newInstance(Libmpv.mpv_event_log_message.class, ev.data);
     msg.read();
-    String level = isNullPtr(msg.level) ? "?" : msg.level.getString(0);
-    String text = isNullPtr(msg.text) ? "" : msg.text.getString(0);
+    String level = isNullPtr(msg.level) ? "?" : decodeString(msg.level);
+    String text = decodeString(msg.text);
     switch (level) {
       case "error" -> log.error(LOG_MPV, text);
       case "warn" -> log.warn(LOG_MPV, text);
@@ -896,7 +911,7 @@ public class MpvPlayer implements AutoCloseable {
     if (isNullPtr(prop.name) || isNullPtr(prop.data) || prop.format != Libmpv.MPV_FORMAT_DOUBLE) {
       return;
     }
-    String name = prop.name.getString(0);
+    String name = decodeString(prop.name);
     double value = prop.data.getDouble(0);
     switch (name) {
       case PROP_TIME_POS -> {
