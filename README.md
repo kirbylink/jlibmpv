@@ -31,6 +31,10 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
   than 3.0 (e.g. a virtual machine without 3D acceleration) it logs a warning
   and renders a black window, so the software render mode is the better choice
   there.
+- On Windows, the OpenGL render path additionally requires the JVM to be started
+  with `--add-opens java.desktop/sun.awt=ALL-UNNAMED` (see [OpenGL on
+  Windows](#opengl-on-windows-the---add-opens-jvm-flag)). The software render mode
+  never needs the flag.
 
 ## Getting `libmpv`
 
@@ -102,6 +106,52 @@ panel.start();
 
 This is the mode for headless machines, virtual machines without 3D
 acceleration, and CI.
+
+## OpenGL on Windows: the `--add-opens` JVM flag
+
+The software render mode above is portable across platforms and needs no
+special start-up. The OpenGL render path is the same, **except on Windows**.
+
+The GL path renders through JOGL, which on Windows reflects into the
+JDK-internal, module-encapsulated `sun.awt.*` classes to map the WGL pixel
+formats that the GPU driver advertises onto AWT `GraphicsConfiguration`s.
+Since JDK 9 that package is encapsulated, so without the flag JOGL cannot
+introspect the hardware pixel formats and the render context fails to create,
+throwing `GLException: Unable to determine GraphicsConfiguration` while the
+window is being shown (before any GL callback runs).
+
+The remedy is a **JVM start-up option** that the embedding application supplies:
+
+```
+java --add-opens java.desktop/sun.awt=ALL-UNNAMED -jar your-app.jar
+```
+
+For a library this flag cannot be set from its own code: it is fixed at JVM
+start-up, there is no runtime API for it, and a manifest `Add-Opens` would only
+open the library's *own* packages (the wrong direction). So the flag belongs to
+whatever launcher starts the JVM:
+
+- `java -jar` / `java -cp` — put it in front of `-jar` / `-cp`.
+- a packaged application (`jpackage`, a `.bat`/`.sh` launcher, an IDE run
+  configuration, `warp`) — add it to the generated launch command.
+
+Notes on scope and platforms:
+
+- **Only the OpenGL path, only Windows.** The software render mode never touches
+  `sun.awt` and needs no flag on any platform.
+- **macOS** does not fail on a missing flag, but it prints noisy
+  `Caught AppContextInfo (Bug 1004)` stack traces to `stderr` (JOGL catches them
+  and falls back). The flag suppresses the noise; the video still plays either
+  way.
+- **Linux (X11/GLX)** needs no flag at all.
+- A missing flag is **not** the same as "no usable GPU". On Windows it always
+  yields the hard failure above, regardless of how capable the GPU is; on a VM
+  without 3D acceleration you will additionally hit the "OpenGL too old"
+  warning once the flag is present. In both cases the software render mode works
+  around it.
+
+In short: document the flag next to whatever launches the JVM, and keep the
+software render mode available as the GPU-free fallback.
 
 ## Trying it out
 
