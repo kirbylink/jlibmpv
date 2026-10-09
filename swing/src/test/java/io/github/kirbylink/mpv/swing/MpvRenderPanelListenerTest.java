@@ -53,16 +53,11 @@ class MpvRenderPanelListenerTest {
 
   @BeforeEach
   void setUp() {
-    // The real onStartupFailure() runs for full coverage, but its terminal
-    // System.exit() is stubbed via the exit() seam so the tests stay headless
-    // and never kill the test JVM.
-    panel =
-        new MpvRenderPanel(player) {
-          @Override
-          void exit() {
-            startupFailureReported = true;
-          }
-        };
+    // The panel only reports a GL startup failure through the handler it is
+    // given (a library never exits the JVM itself); the test installs a
+    // recording handler so it can observe the report on the EDT.
+    panel = new MpvRenderPanel(player);
+    panel.setStartupFailureHandler(() -> startupFailureReported = true);
   }
 
   private void stubGenFramebuffers(int id) {

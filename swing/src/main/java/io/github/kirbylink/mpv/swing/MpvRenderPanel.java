@@ -67,11 +67,17 @@ public class MpvRenderPanel extends JPanel {
   private int offscreenWidth = 0;
   private int offscreenHeight = 0;
   private boolean fboAllocationFailed = false;
-  // Set on the GL thread once a startup failure has been reported. The exit is
-  // scheduled on the EDT, so the redraw timer can still fire display() before
-  // the JVM actually terminates; this flag keeps those late frames from
+  // Set on the GL thread once a startup failure has been reported. The
+  // redraw timer can still fire display() until the handler (which may stop
+  // the application) actually runs; this flag keeps those late frames from
   // calling into GL with an under-featured context (which would throw).
   private volatile boolean startupFailed = false;
+  // Policy to apply when the video pipeline could not be started. Deliberately
+  // a library-neutral seam: the panel only reports the failure, and the
+  // application decides what to do (show a dialog, fall back to software
+  // rendering, or — for a standalone process — exit). No handler means
+  // "log and stay up", because a library must never terminate its host app.
+  private StartupFailureHandler startupFailureHandler;
 
   /**
    * Creates a render panel for the given player. The panel is a container
@@ -157,17 +163,18 @@ public class MpvRenderPanel extends JPanel {
     } catch (RuntimeException e) {
       // The GL thread has no uncaught exception handler, so a thrown
       // exception would print a raw stack trace to stderr and leave the
-      // player half initialized. Log it properly and shut down instead.
+      // player half initialized. Log it properly and report the startup
+      // failure instead (the installed handler decides what to do next).
       log.error("Failed to start the video pipeline: {}", e.getMessage(), e);
       failStartup();
     }
   }
 
   /**
-   * Marks the startup as failed and schedules the shutdown, from the GL thread.
-   * The flag is set synchronously so that the redraw timer, which keeps firing
-   * until the (scheduled) exit, never calls into GL with an under-featured or
-   * missing context; the exit itself runs on the EDT as in
+   * Marks the startup as failed and schedules the failure report, from the GL
+   * thread. The flag is set synchronously so that the redraw timer, which keeps
+   * firing until the (scheduled) report runs, never calls into GL with an
+   * under-featured or missing context; the report itself runs on the EDT as in
    * {@link #onStartupFailure()}.
    */
   private void failStartup() {
@@ -179,25 +186,52 @@ public class MpvRenderPanel extends JPanel {
   }
 
   /**
-   * Reacts to a video pipeline that could not be started, from the GL thread.
-   * The default implementation closes the application: the exit is scheduled
-   * on the event dispatch thread, where application-level shutdown may run.
+   * Reports that the video pipeline could not be started, from the GL thread.
+   * The report is scheduled on the event dispatch thread, where application-level
+   * reaction is safe, and the failure is logged at warn level. What actually
+   * happens next is delegated to the {@link #setStartupFailureHandler} handler
+   * — this class deliberately decides nothing about shutting the application
+   * down, because as a library it must never terminate the JVM that hosts it.
+   * With no handler installed, the failure is only logged and the (already
+   * empty) window is left to the caller.
    */
   void onStartupFailure() {
     javax.swing.SwingUtilities.invokeLater(
         () -> {
-          log.warn("The video pipeline could not be started; exiting");
-          exit();
+          log.warn("The video pipeline could not be started");
+          if (startupFailureHandler != null) {
+            startupFailureHandler.onStartupFailed();
+          }
         });
   }
 
   /**
-   * Terminates the JVM with a non-zero exit code. Split out as a separate seam
-   * so that {@link #onStartupFailure()} can be exercised in tests without
-   * actually killing the test JVM.
+   * Policy invoked on the EDT when the video pipeline could not be started,
+   * for example because no OpenGL context new enough for libmpv could be
+   * negotiated or the render-context creation threw.
    */
-  void exit() {
-    System.exit(1);
+  @FunctionalInterface
+  public interface StartupFailureHandler {
+    /**
+     * Called once, on the event dispatch thread, after the GL startup failed.
+     */
+    void onStartupFailed();
+  }
+
+  /**
+   * Installs the policy for a GL pipeline that could not be started. A
+   * standalone application typically logs and exits here; an application that
+   * embeds the player (e.g. a preview dialog inside a larger GUI) shows a
+   * message instead and stays up. Passing {@code null} restores the default:
+   * the failure is logged and nothing else happens.
+   *
+   * <p>May be called at any time before the failure occurs; the handler runs
+   * on the EDT when it fires.</p>
+   *
+   * @param handler the policy to apply, or {@code null} for "log only"
+   */
+  public void setStartupFailureHandler(StartupFailureHandler handler) {
+    this.startupFailureHandler = handler;
   }
 
   /**

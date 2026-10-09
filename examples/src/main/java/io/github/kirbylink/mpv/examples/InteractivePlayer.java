@@ -105,6 +105,15 @@ public final class InteractivePlayer {
     if (videoPanel instanceof MpvSwImagePanel swPanel) {
       swPanel.start();
     } else if (videoPanel instanceof MpvRenderPanel glPanel) {
+      // Standalone example: the player is the whole application, so a GL
+      // pipeline that could not be started ends the process. An embedding
+      // application would show a message instead and stay up.
+      glPanel.setStartupFailureHandler(
+          () -> {
+            glPanel.stop();
+            player.close();
+            System.exit(1);
+          });
       glPanel.start();
     }
 
