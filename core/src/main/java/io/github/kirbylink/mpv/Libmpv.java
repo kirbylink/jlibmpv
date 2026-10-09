@@ -29,6 +29,9 @@ public interface Libmpv extends com.sun.jna.Library {
   // different runtime version would corrupt memory rather than fail cleanly.
   int EXPECTED_API_VERSION = 131077;
 
+  // client.h: mpv error codes
+  int MPV_ERROR_OPTION_NOT_FOUND = -5;
+
   // MPV_FORMAT_*
   int MPV_FORMAT_NONE = 0;
   int MPV_FORMAT_STRING = 1;

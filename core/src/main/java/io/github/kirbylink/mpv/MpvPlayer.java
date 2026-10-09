@@ -591,7 +591,6 @@ public class MpvPlayer implements AutoCloseable {
     applyOption("input-vo-keyboard", "no");
     applyOption("osc", "no");
     applyOption("keep-open", "yes");
-    applyOption("term-status", "no");
     applyOption("term-osd-bar", "no");
     // Start paused (ManualCut) or auto-playing (preview), decided by the caller.
     applyOption(PROP_PAUSE, startPaused ? "yes" : "no");
@@ -616,12 +615,18 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
-   * Sets a libmpv option, warning (but not aborting) when the loaded library
+   * Sets a libmpv option, logging (but not aborting) when the loaded library
    * rejects it.
    *
-   * <p>Rejecting an option is only logged: a single rejected option must not
-   * take the whole player down, but it must not go by silently either, so the
-   * player would otherwise run on a configuration the caller asked for.</p>
+   * <p>Rejecting an option is never fatal: a single rejected option must not
+   * take the whole player down, but a misconfiguration must not go by silently
+   * either, so the player would otherwise run on a configuration the caller
+   * asked for. The log level distinguishes the two rejection causes:
+   * {@code MPV_ERROR_OPTION_NOT_FOUND} means the option is unknown to this
+   * particular libmpv build (for example {@code osc} in a Lua-less build),
+   * which is expected for an optional base option and only logged at debug
+   * level. Any other rejection (an invalid value, an option error) indicates a
+   * real misconfiguration and is logged at warn level.</p>
    *
    * @param name the option name
    * @param value the option value
@@ -630,7 +635,11 @@ public class MpvPlayer implements AutoCloseable {
     int rc = mpv.mpv_set_option_string(handle, name, value);
     String warning = rejectedOptionWarning(name, rc);
     if (warning != null) {
-      log.warn(warning);
+      if (rc == Libmpv.MPV_ERROR_OPTION_NOT_FOUND) {
+        log.debug(warning);
+      } else {
+        log.warn(warning);
+      }
     }
   }
 
