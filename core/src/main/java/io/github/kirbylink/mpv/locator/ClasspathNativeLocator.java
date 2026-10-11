@@ -41,6 +41,8 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   private static final String ARCH_X86_64 = "x86_64";
   private static final String ARCH_AARCH64 = "aarch64";
   private static final String DIR_WINDOWS = "windows";
+  private static final String DIR_MACOS = "macos";
+  private static final String DIR_MACOSX = "macosx";
 
   /**
    * Process-wide memo of already-extracted native libraries, keyed by the
@@ -93,13 +95,13 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
         dirs.add(DIR_WINDOWS + "/" + gnuArch);
       }
       default -> {
-        dirs.add("macos/" + arch);
-        dirs.add("macos/" + gnuArch);
-        dirs.add("macosx/" + arch);
-        dirs.add("macosx/" + gnuArch);
+        dirs.add(DIR_MACOS + "/" + arch);
+        dirs.add(DIR_MACOS + "/" + gnuArch);
+        dirs.add(DIR_MACOSX + "/" + arch);
+        dirs.add(DIR_MACOSX + "/" + gnuArch);
         // Universal dylib fallback: one file serving both architectures.
-        dirs.add("macos");
-        dirs.add("macosx");
+        dirs.add(DIR_MACOS);
+        dirs.add(DIR_MACOSX);
       }
     }
     return new ClasspathNativeLocator(dirs, fileNameFor(os));
@@ -197,7 +199,7 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
       return DIR_WINDOWS;
     }
     if (os.contains("mac") || os.contains("darwin")) {
-      return "macos";
+      return DIR_MACOS;
     }
     return "linux";
   }
@@ -219,7 +221,7 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   private static String fileNameFor(String os) {
     return switch (os) {
       case DIR_WINDOWS -> "libmpv-2.dll";
-      case "macos" -> "libmpv.dylib";
+      case DIR_MACOS -> "libmpv.dylib";
       default -> "libmpv.so";
     };
   }
