@@ -67,6 +67,15 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
    * Creates a locator for the given platform, decoupled from the host
    * properties. Test seam for {@link #forCurrentPlatform()}.
    *
+   * <p>The candidate directories are tried in order, so a per-architecture
+   * resource always wins. On macOS the list additionally ends with two
+   * architecture-agnostic directories ({@code macos} and {@code macosx}): a
+   * {@code .dylib} is the only native format among the supported targets that
+   * can be a universal binary carrying several architectures in one file, so a
+   * single {@code natives/macos/libmpv.dylib} may serve both Intel and Apple
+   * Silicon without duplication. Linux and Windows have no such single-file
+   * multi-arch format and therefore only use per-architecture directories.</p>
+   *
    * @param os the normalized OS key as returned by {@link #osKey()}
    * @param arch the normalized architecture key as returned by {@link #archKey()}
    * @return a locator that resolves the classpath resource for that platform
@@ -88,6 +97,9 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
         dirs.add("macos/" + gnuArch);
         dirs.add("macosx/" + arch);
         dirs.add("macosx/" + gnuArch);
+        // Universal dylib fallback: one file serving both architectures.
+        dirs.add("macos");
+        dirs.add("macosx");
       }
     }
     return new ClasspathNativeLocator(dirs, fileNameFor(os));

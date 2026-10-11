@@ -102,6 +102,31 @@ class ClasspathNativeLocatorTest {
   }
 
   @Test
+  void shouldResolveUniversalDylib_whenForPlatformMacOsHasNoPerArchResource() throws Exception {
+    // /natives/macos/{arm64,aarch64,x86_64,amd64}/ and /natives/macosx/... hold
+    // no x86_64 resource on the test classpath, so the architecture-agnostic
+    // /natives/macos/libmpv.dylib (a universal dylib) must be picked up.
+    var locator = ClasspathNativeLocator.forPlatform("macos", "amd64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("universal-mac-bytes");
+  }
+
+  @Test
+  void shouldPreferPerArchResourceOverUniversal_whenBothExist() throws Exception {
+    // For arm64 both /natives/macosx/arm64/libmpv.dylib (per-arch) and
+    // /natives/macos/libmpv.dylib (universal) exist on the test classpath. The
+    // per-arch entry must win: the universal fallback is only reached when no
+    // per-arch resource is present.
+    var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("mac-bytes");
+  }
+
+  @Test
   void shouldReturnEmpty_whenForPlatformHasNoBundledResource() {
     // linux/amd64 has no /natives/linux/{amd64,x86_64}/libmpv.so on the test classpath.
     var locator = ClasspathNativeLocator.forPlatform("linux", "amd64");
