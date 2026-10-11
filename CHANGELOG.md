@@ -23,6 +23,12 @@ The format is based on [Semantic Versioning](https://semver.org/).
   `~/.jlibmpv/natives-remote/`. Not part of the default locator chain, so the default
   `MpvPlayer.create()` never touches the network. Currently publishes x86_64/amd64 assets
   (Linux, Windows) plus a universal macOS binary.
+- `ClasspathNativeLocator` resolves a `libmpv` bundled on the classpath under
+  `natives/<os>/<arch>/` and, on macOS, also accepts a **universal** dylib (one
+  file carrying both `arm64` and `x86_64`) at `natives/macos/libmpv.dylib`
+  without an architecture subdirectory, so a self-contained distribution does
+  not have to duplicate the same file per architecture. Per-arch resources take
+  precedence.
 - Runnable examples fat jar with an interactive player (`InteractivePlayer`): a single
   `java -jar` entry point that plays a given file and maps the common player operations
   (play/pause, seek, frame step) onto keyboard keys, doubling as a living API reference.

@@ -15,7 +15,7 @@ class ClasspathNativeLocatorTest {
 
   @Test
   void shouldExtractResourceToTempFile_whenResourceIsOnClasspath() throws Exception {
-    var locator = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+    var locator = new ClasspathNativeLocator(List.of("generic"), "libmpv.so");
 
     Optional<String> located = locator.locate();
 
@@ -31,8 +31,8 @@ class ClasspathNativeLocatorTest {
     // ClasspathNativeLocator) on every call; without memoization each call
     // would extract a new temp file. The fix: the same classpath resource is
     // extracted exactly once per JVM, so two locators for it agree on the path.
-    var first = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
-    var second = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+    var first = new ClasspathNativeLocator(List.of("generic"), "libmpv.so");
+    var second = new ClasspathNativeLocator(List.of("generic"), "libmpv.so");
 
     String firstPath = first.locate().orElseThrow();
     String secondPath = second.locate().orElseThrow();
@@ -57,14 +57,14 @@ class ClasspathNativeLocatorTest {
   @Test
   void shouldUseFirstMatchingDirectory_whenEarlierCandidatesMiss() {
     var locator = new ClasspathNativeLocator(
-        List.of("does-not-exist", "test"), "libmpv.so");
+        List.of("does-not-exist", "generic"), "libmpv.so");
 
     assertThat(locator.locate()).isPresent();
   }
 
   @Test
   void shouldExtractIntoPrivateUserDir_whenResourceIsOnClasspath() {
-    var locator = new ClasspathNativeLocator(List.of("test"), "libmpv.so");
+    var locator = new ClasspathNativeLocator(List.of("generic"), "libmpv.so");
 
     String located = locator.locate().orElseThrow();
 
@@ -94,6 +94,31 @@ class ClasspathNativeLocatorTest {
 
   @Test
   void shouldFallThroughToMacosxDir_whenForPlatformMacArm64() throws Exception {
+    var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("mac-bytes");
+  }
+
+  @Test
+  void shouldResolveUniversalDylib_whenForPlatformMacOsHasNoPerArchResource() throws Exception {
+    // /natives/macos/{arm64,aarch64,x86_64,amd64}/ and /natives/macosx/... hold
+    // no x86_64 resource on the test classpath, so the architecture-agnostic
+    // /natives/macos/libmpv.dylib (a universal dylib) must be picked up.
+    var locator = ClasspathNativeLocator.forPlatform("macos", "amd64");
+
+    String located = locator.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(located))).isEqualTo("universal-mac-bytes");
+  }
+
+  @Test
+  void shouldPreferPerArchResourceOverUniversal_whenBothExist() throws Exception {
+    // For arm64 both /natives/macosx/arm64/libmpv.dylib (per-arch) and
+    // /natives/macos/libmpv.dylib (universal) exist on the test classpath. The
+    // per-arch entry must win: the universal fallback is only reached when no
+    // per-arch resource is present.
     var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
 
     String located = locator.locate().orElseThrow();
