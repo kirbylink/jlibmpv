@@ -69,9 +69,11 @@ the resource to a private per-user file under `~/.jlibmpv/natives/` (shared
 libraries cannot be `dlopen`ed straight from a jar) and hands that path to JNA.
 Only the entry matching the running OS/arch is used; the rest are inert.
 
-If you bundle the library this way, you become responsible for its license: make
-sure the build you ship is one you are allowed to redistribute. jlibmpv itself
-never bundles a `libmpv` (see the note above).
+If you bundle the library this way, you become responsible for its license. The native
+`libmpv` is dual-licensed LGPL-2.1-or-later / GPL-3.0-or-later, which one applies depends
+on how the build was made (a `-Dgpl=false` build is LGPL and may ship into any
+application, a GPL build carries copyleft), so make sure the build you ship is one you are
+allowed to redistribute. jlibmpv itself never bundles a `libmpv` (see the note above).
 
 ## Publishing
 

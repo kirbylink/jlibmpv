@@ -9,8 +9,12 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
 
 > **Licensing note.** The Java code in this repository is MIT-licensed and does **not**
 > bundle any native binaries. The native `libmpv` library it talks to is
-> [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html) licensed and must be provided at
-> runtime by you (or by your application). This keeps the library itself free of the GPL.
+> **dual-licensed** under [LGPL-2.1-or-later](https://www.gnu.org/licenses/lgpl-2.1.html)
+> and [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) — which one applies
+> depends on how the native build was made — and must be provided at runtime by you (or
+> by your application). The [`mpv-natives`](https://github.com/kirbylink/mpv-natives)
+> assets, fetchable via the opt-in `RemoteNativeLocator`, are built on the LGPL path, so
+> they can be embedded into any application. This keeps the library itself free of both.
 
 ## Modules
 
@@ -183,5 +187,5 @@ The `.drone.yml` file is inert on GitHub — GitHub CI is driven by the workflow
 
 ## License
 
-[MIT](LICENSE). The native `libmpv` binary is GPL-3.0 and is **not** distributed with this
-library.
+[MIT](LICENSE). The native `libmpv` binary (dual-licensed LGPL-2.1-or-later / GPL-3.0-or-later)
+is **not** distributed with this library.

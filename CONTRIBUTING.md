@@ -11,7 +11,8 @@ Thanks for considering a contribution to **jlibmpv**.
   other toolkit; put toolkit-specific code in the corresponding module (`swing`, later
   `javafx`).
 - **Never bundle native `libmpv` binaries into a jar.** The library stays MIT and depends
-  on the GPL `libmpv` being supplied at runtime. See `README.md`.
+  on the `libmpv` (dual-licensed LGPL-2.1-or-later / GPL-3.0-or-later) being supplied at
+  runtime. See `README.md`.
 - Add or update unit tests for any new behaviour. Use JUnit 5, Mockito for mocking and
   AssertJ for assertions. Keep tests platform-independent (mock `Path` rather than relying
   on OS-specific separators).
