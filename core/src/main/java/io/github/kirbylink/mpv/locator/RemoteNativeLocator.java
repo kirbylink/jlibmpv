@@ -18,6 +18,12 @@ import java.util.concurrent.ConcurrentMap;
  * the asset for the current platform into a per-user cache directory,
  * verifies its checksum, and points the loader at the cached file.</p>
  *
+ * <p>The released assets are built from mpv on its LGPL-2.1-or-later path
+ * ({@code -Dgpl=false}, FFmpeg without {@code --enable-gpl}), so the fetched
+ * {@code libmpv} may be embedded into any application without the GPL's
+ * copyleft obligations. Which license a {@code libmpv} carries depends on the
+ * build; this locator always serves the LGPL variant.</p>
+ *
  * <p>Cache layout: {@code ~/.jlibmpv/natives-remote/<version>/<asset>}. A
  * cached file is reused as-is without re-downloading or re-verifying; the
  * checksum is checked exactly once, when the file is first downloaded.</p>
