@@ -208,6 +208,17 @@ public class MpvRenderPanel extends JPanel {
   }
 
   /**
+   * Simulates a failed GL pipeline startup, exactly like {@link #glInit} does
+   * when the negotiated context is too old or the render context cannot be
+   * created. Public seam for tests of embedding applications, which can
+   * neither create a too-old GL context nor reach {@code glInit} (GL callbacks
+   * are GL-thread-only and creating a real GL context needs a GPU).
+   */
+  public void simulateStartupFailureForTests() {
+    failStartup();
+  }
+
+  /**
    * Policy invoked on the EDT when the video pipeline could not be started,
    * for example because no OpenGL context new enough for libmpv could be
    * negotiated or the render-context creation threw.
