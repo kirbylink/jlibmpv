@@ -265,6 +265,18 @@ class MpvRenderPanelListenerTest {
   }
 
   @Nested
+  class SimulateStartupFailure {
+
+    @Test
+    void shouldReportStartupFailure_whenFailureIsSimulated() {
+      panel.simulateStartupFailureForTests();
+      flushStartupFailure();
+
+      assertThat(startupFailureReported).isTrue();
+    }
+  }
+
+  @Nested
   class RemoveNotify {
 
     @Test
