@@ -9,14 +9,10 @@ import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileAttribute;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -165,7 +161,8 @@ public final class ClampVerify {
       return new Source(expected, image, null);
     }
     BufferedImage expected = generateBands();
-    Path ramp = createOwnerOnlyTempFile("clamp-selftest-", "ramp.png");
+    Path dir = createPrivateRampDir();
+    Path ramp = Files.createTempFile(dir, "clamp-selftest-", ".png");
     ImageIO.write(expected, "png", ramp.toFile());
     log.info(
         "Generated band ramp {}x{} at {}",
@@ -174,30 +171,35 @@ public final class ClampVerify {
   }
 
   /**
-   * Creates a temporary file that is readable and writable only by the current
-   * user (java:S5443), so the generated ramp never sits in the shared temp dir
-   * with world-readable permissions. On POSIX the owner-only mode is applied
-   * atomically via a file attribute at creation; on other platforms the temp
-   * file's ACL already restricts it to the creating user, so no attribute is
-   * needed.
+   * Returns the private per-user directory the generated ramp is written into,
+   * creating it (owner-only on POSIX) if necessary. A dedicated directory under
+   * the user's home is used instead of the system-wide public temp directory so
+   * the generated file is never exposed to other users (java:S5443).
    *
-   * @param prefix the file name prefix
-   * @param suffix the file name suffix (e.g. {@code "ramp.png"})
-   * @return the path of the created owner-only temporary file
-   * @throws IOException if the temporary file cannot be created
+   * @return the private ramp directory
+   * @throws IOException if the directory cannot be created
    */
-  private static Path createOwnerOnlyTempFile(String prefix, String suffix)
-      throws IOException {
-    boolean posix =
-        FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-    if (posix) {
-      Set<PosixFilePermission> perms =
-          PosixFilePermissions.fromString("rw-------");
-      FileAttribute<Set<PosixFilePermission>> attr =
-          PosixFilePermissions.asFileAttribute(perms);
-      return Files.createTempFile(prefix, suffix, attr);
+  private static Path createPrivateRampDir() throws IOException {
+    Path dir = Path.of(System.getProperty("user.home"), ".jlibmpv", "clamp-selftest");
+    Files.createDirectories(dir);
+    applyOwnerOnlyPermissions(dir);
+    return dir;
+  }
+
+  /**
+   * Locks a directory down to owner-only on POSIX so it is not readable or
+   * writable by other users. On non-POSIX filesystems the user's home is
+   * already private to the current user, so nothing further is required.
+   *
+   * @param dir the directory to lock down
+   * @throws IOException if the permissions cannot be applied
+   */
+  private static void applyOwnerOnlyPermissions(Path dir) throws IOException {
+    try {
+      Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+    } catch (UnsupportedOperationException ignored) {
+      // non-POSIX filesystem: user.home is already private to this user
     }
-    return Files.createTempFile(prefix, suffix);
   }
 
   /**
