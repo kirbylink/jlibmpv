@@ -15,8 +15,11 @@ import com.jogamp.opengl.GL;
 import com.jogamp.opengl.GL3;
 import com.jogamp.opengl.GLAutoDrawable;
 import io.github.kirbylink.mpv.MpvPlayer;
+import java.awt.image.BufferedImage;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -248,6 +251,89 @@ class MpvRenderPanelListenerTest {
 
       verify(gl3).glGetError();
       verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+    }
+  }
+
+  @Nested
+  class FrameCapture {
+
+    @Test
+    void shouldCaptureRenderedFrame_whenCaptureIsRequested() {
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+      // The framebuffer's pixels come back through glReadPixels into a Buffer.
+      doAnswer(inv -> {
+        ByteBuffer buf = (ByteBuffer) inv.getArgument(6);
+        buf.limit(buf.capacity());
+        for (int i = 0; i < buf.capacity(); i++) {
+          buf.put((byte) 200); // uniform 0x200 row, RGBA -> 200 per channel
+        }
+        return null;
+      }).when(gl3).glReadPixels(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          (java.nio.Buffer) any());
+
+      AtomicReference<BufferedImage> captured = new AtomicReference<>();
+      panel.requestFrameCapture(captured::set);
+
+      panel.glDisplay(drawable);
+
+      assertThat(captured.get()).isNotNull();
+      BufferedImage img = captured.get();
+      assertThat(img.getWidth()).isEqualTo(SURF_W);
+      assertThat(img.getHeight()).isEqualTo(SURF_H);
+      // 200 per channel is the pixel that glReadPixels returned.
+      int rgb = img.getRGB(SURF_W / 2, SURF_H / 2);
+      assertThat(((rgb >> 16) & 0xff)).isEqualTo(200);
+      assertThat(((rgb >> 8) & 0xff)).isEqualTo(200);
+      assertThat((rgb & 0xff)).isEqualTo(200);
+    }
+
+    @Test
+    void shouldNotCapture_whenNoCaptureWasRequested() {
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(gl3, never()).glReadPixels(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          (java.nio.Buffer) any());
+    }
+
+    @Test
+    void shouldCaptureOnce_whenSecondDisplayFiresWithoutNewRequest() {
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+      doAnswer(inv -> {
+        ByteBuffer buf = (ByteBuffer) inv.getArgument(6);
+        for (int i = 0; i < buf.capacity(); i++) {
+          buf.put((byte) 1);
+        }
+        return null;
+      }).when(gl3).glReadPixels(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          (java.nio.Buffer) any());
+
+      AtomicReference<BufferedImage> captured = new AtomicReference<>();
+      panel.requestFrameCapture(captured::set);
+      panel.glDisplay(drawable);
+      panel.glDisplay(drawable);
+
+      verify(gl3, times(1)).glReadPixels(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          (java.nio.Buffer) any());
     }
   }
 
