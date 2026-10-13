@@ -10,6 +10,17 @@ Currently included:
 - **`InteractivePlayer`** — same, plus keyboard control over the common player
   operations (play/pause, seek, frame step) and a status bar. Useful as a
   quick reference for how the `MpvPlayer` API is driven.
+- **`ClampVerify`** — self-test of the OpenGL render pipeline. It renders a
+  ramp of eight vertical luma bands through the GL path, captures one frame
+  in-process from the panel's offscreen framebuffer (no screen capture, no
+  timing race), compares each band's brightness against the source, and writes
+  the captured frame to a PNG. With no image argument it generates the band
+  ramp itself (720x576, luma 0/16/64/128/192/235/255/80), so it runs with a
+  single command and no fixture; pass an image to verify that file instead. Use
+  it to answer "does the GL pipeline render correctly on this machine" (not
+  black, not clamped, not scrambled) in one shot. Exits by itself with 0
+  (rendered correctly), 1 (bright bands rendered dark — a clamp), or 3 (no
+  frame rendered).
 
 ## Requirements
 
@@ -72,6 +83,14 @@ java -jar examples/target/jlibmpv-examples.jar --interactive /path/to/video.mp4
 
 # combined: interactive player with software rendering
 java -jar examples/target/jlibmpv-examples.jar --interactive --sw /path/to/video.mp4
+
+# 4) self-test the GL render pipeline (generates its own band ramp — no fixture needed)
+#    (renders one frame, captures it in-process, prints a verdict, exits by itself)
+java -jar examples/target/jlibmpv-examples.jar --clamp
+java -jar examples/target/jlibmpv-examples.jar --clamp --evidence /tmp/clamped.png
+
+# 4b) verify a specific band test image instead of the generated ramp
+java -jar examples/target/jlibmpv-examples.jar --clamp /path/to/bands.png
 
 # point at an explicit library location (combined with any of the above)
 java -Dmpv.libmpv.path=/path/to/libmpv.so \

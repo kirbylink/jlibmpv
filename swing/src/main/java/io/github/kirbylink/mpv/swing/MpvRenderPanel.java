@@ -10,7 +10,11 @@ import com.jogamp.opengl.GLProfile;
 import com.jogamp.opengl.awt.GLCanvas;
 import io.github.kirbylink.mpv.MpvPlayer;
 import java.awt.BorderLayout;
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +71,15 @@ public class MpvRenderPanel extends JPanel {
   private int offscreenWidth = 0;
   private int offscreenHeight = 0;
   private boolean fboAllocationFailed = false;
+
+  // One-shot frame capture seam. When non-null, the next frame rendered into
+  // the offscreen framebuffer is also read back into a BufferedImage and handed
+  // to this consumer (on the GL thread), then the seam is cleared. Used to
+  // verify what the pipeline actually renders (e.g. the GL-clamp repro) without
+  // a screen capture. An AtomicReference (not a volatile field) so the request
+  // is only ever claimed by one consumer (compare-and-set on the GL thread) and
+  // the field stays serializable.
+  private final AtomicReference<Consumer<BufferedImage>> frameCapture = new AtomicReference<>();
   // Set on the GL thread once a startup failure has been reported. The
   // redraw timer can still fire display() until the handler (which may stop
   // the application) actually runs; this flag keeps those late frames from
@@ -298,6 +311,7 @@ public class MpvRenderPanel extends JPanel {
     }
     if (player.isRenderCtxReady()) {
       player.onGlDisplay(offscreenFbo, w, h);
+      maybeCaptureFrame(gl, w, h);
     }
     // Present: copy the rendered frame into the window. Only the color
     // buffer is blitted — the window's default framebuffer may have no
@@ -315,6 +329,58 @@ public class MpvRenderPanel extends JPanel {
     if (gl.glGetError() != GL.GL_NO_ERROR) {
       log.debug("Drained a benign GL error after blitting into the window");
     }
+  }
+
+  /**
+   * Requests a one-shot capture of the next frame this panel renders. When the
+   * next frame is rendered into the offscreen framebuffer, its pixels are read
+   * back into a {@link BufferedImage} and passed to {@code consumer} (on the
+   * owning GL thread). The request fires exactly once; a second call before it
+   * is consumed replaces the pending consumer. The image has its top-left
+   * corner at (0, 0) in the image's own coordinate system — i.e. it is the
+   * *unflipped* framebuffer, the same way mpv fills it.
+   *
+   * <p>Intended for diagnostics (e.g. verifying that the pipeline actually
+   * renders the expected content without a screen capture); not a general
+   * recording facility.</p>
+   *
+   * @param consumer receives the captured frame, on the GL thread
+   */
+  public void requestFrameCapture(Consumer<BufferedImage> consumer) {
+    this.frameCapture.set(consumer);
+  }
+
+  /**
+   * Reads the just-rendered frame back from the offscreen framebuffer and hands
+   * it to the pending capture consumer, if any. No-op when no capture was
+   * requested. Runs on the GL thread, called from {@link #glDisplay(GLAutoDrawable)}
+   * immediately after the mpv frame is rendered.
+   *
+   * @param gl the current GL context of the canvas
+   * @param width the framebuffer width in pixels
+   * @param height the framebuffer height in pixels
+   */
+  private void maybeCaptureFrame(GL3 gl, int width, int height) {
+    // Claim the request atomically so only one render pass captures it.
+    Consumer<BufferedImage> consumer = this.frameCapture.getAndSet(null);
+    if (consumer == null) {
+      return;
+    }
+    ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, offscreenFbo);
+    gl.glReadPixels(0, 0, width, height, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels);
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, 0);
+    BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    for (int y = 0; y < height; y++) {
+      int row = (height - 1 - y) * width; // flip Y so the image reads top-down
+      for (int x = 0; x < width; x++) {
+        int r = pixels.get(row * 4 + x * 4) & 0xff;
+        int g = pixels.get(row * 4 + x * 4 + 1) & 0xff;
+        int b = pixels.get(row * 4 + x * 4 + 2) & 0xff;
+        image.setRGB(x, y, (r << 16) | (g << 8) | b);
+      }
+    }
+    consumer.accept(image);
   }
 
   /**
