@@ -12,7 +12,7 @@ import java.util.List;
  * <pre>{@code
  * java -jar jlibmpv-examples.jar [--sw] <media-file>              # QuickStart
  * java -jar jlibmpv-examples.jar --interactive [--sw] <media-file>  # InteractivePlayer
- * java -jar jlibmpv-examples.jar --clamp <band-image.png>          # ClampVerify
+ * java -jar jlibmpv-examples.jar --clamp [band-image.png]         # ClampVerify
  * }</pre>
  */
 public final class Examples {
