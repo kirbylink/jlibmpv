@@ -8,7 +8,9 @@ import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
 import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -73,62 +75,111 @@ public final class ClampVerify {
    *     path (default: a generated ramp)
    */
   public static void main(String[] args) {
-    File evidence = null;
-    File image = null;
-    for (int i = 0; i < args.length; i++) {
-      if ("--evidence".equals(args[i])) {
-        if (i + 1 >= args.length) {
-          usage();
-        }
-        evidence = new File(args[++i]);
-      } else if (image == null) {
-        image = new File(args[i]);
-      }
-    }
-
-    BufferedImage expected;
-    File sourceToLoad;
-    File tempGenerated = null;
+    ParsedArgs parsed = parseArgs(args);
+    Source source;
     try {
-      if (image != null) {
-        if (!image.isFile()) {
-          log.error("Test image not found: {}", image.getAbsolutePath());
-          System.exit(2);
-          return;
-        }
-        expected = ImageIO.read(image);
-        if (expected == null) {
-          log.error("Could not read the test image: {}", image.getAbsolutePath());
-          System.exit(2);
-          return;
-        }
-        sourceToLoad = image;
-      } else {
-        expected = generateBands();
-        tempGenerated = File.createTempFile("clamp-selftest-", ".png");
-        ImageIO.write(expected, "png", tempGenerated);
-        sourceToLoad = tempGenerated;
-        log.info(
-            "Generated band ramp {}x{} at {}",
-            expected.getWidth(), expected.getHeight(), tempGenerated.getAbsolutePath());
-      }
-
-      if (evidence == null) {
-        String base = image != null
-            ? image.getName().replaceFirst("\\.[^.]+$", "")
-            : "clamp-selftest";
-        evidence = new File(base + "-clamped.png");
-      }
-
-      int code = run(sourceToLoad, expected, evidence);
-      if (tempGenerated != null) {
-        Files.deleteIfExists(tempGenerated.toPath());
+      source = resolveSource(parsed.image());
+    } catch (IOException e) {
+      log.error("Clamp verification failed: {}", e.getMessage(), e);
+      System.exit(2);
+      return;
+    }
+    try {
+      int code = run(source.toLoad(), source.expected(), defaultEvidence(parsed, source));
+      if (source.toCleanup() != null) {
+        Files.deleteIfExists(source.toCleanup());
       }
       System.exit(code);
     } catch (Exception e) {
       log.error("Clamp verification failed: {}", e.getMessage(), e);
       System.exit(2);
     }
+  }
+
+  /**
+   * The resolved command line: an optional {@code --evidence} file and an
+   * optional test image.
+   */
+  private record ParsedArgs(File evidence, File image) {}
+
+  /**
+   * The source to verify: the decoded image, the file the player loads, and —
+   * for a generated ramp — the temporary file to delete afterwards.
+   */
+  private record Source(BufferedImage expected, File toLoad, Path toCleanup) {}
+
+  /**
+   * Parses the command line. {@code --evidence <out.png>} is optional; the
+   * first remaining argument is the test image (optional).
+   *
+   * @param args the raw arguments
+   * @return the parsed evidence file and image
+   */
+  private static ParsedArgs parseArgs(String[] args) {
+    File evidence = null;
+    File image = null;
+    int i = 0;
+    while (i < args.length) {
+      if ("--evidence".equals(args[i])) {
+        if (i + 1 >= args.length) {
+          usage();
+        }
+        evidence = new File(args[i + 1]);
+        i += 2;
+      } else if (image == null) {
+        image = new File(args[i]);
+        i++;
+      } else {
+        i++;
+      }
+    }
+    return new ParsedArgs(evidence, image);
+  }
+
+  /**
+   * Resolves the source to verify: the given image if present, otherwise a
+   * generated band ramp written to a temporary file.
+   *
+   * @param image the test image file, or null for the generated default
+   * @return the resolved source
+   * @throws IOException if the given image is missing or unreadable, or the
+   *     temporary file cannot be written
+   */
+  private static Source resolveSource(File image) throws IOException {
+    if (image != null) {
+      BufferedImage expected = ImageIO.read(image);
+      if (expected == null) {
+        log.error("Test image not found or unreadable: {}", image.getAbsolutePath());
+        System.exit(2);
+        return null;
+      }
+      return new Source(expected, image, null);
+    }
+    BufferedImage expected = generateBands();
+    File temp = File.createTempFile("clamp-selftest-", ".png");
+    ImageIO.write(expected, "png", temp);
+    log.info(
+        "Generated band ramp {}x{} at {}",
+        expected.getWidth(), expected.getHeight(), temp.getAbsolutePath());
+    return new Source(expected, temp, temp.toPath());
+  }
+
+  /**
+   * The evidence file to write: the explicit {@code --evidence} argument, or a
+   * default name derived from the source.
+   *
+   * @param parsed the parsed command line
+   * @param source the resolved source
+   * @return the evidence file to write
+   */
+  private static File defaultEvidence(ParsedArgs parsed, Source source) {
+    if (parsed.evidence() != null) {
+      return parsed.evidence();
+    }
+    String base = source.toCleanup() == null
+        ? source.toLoad().getName().replaceFirst("\\.[^.]+$", "")
+        : "clamp-selftest";
+    return new File(base + "-clamped.png");
   }
 
   private static void usage() {
@@ -249,8 +300,8 @@ public final class ClampVerify {
         gotW, gotH, expW, expH);
     int worstClamp = 0;
     for (int k = 0; k < BANDS; k++) {
-      int expLuma = averageLuma(expected, (int) ((k + 0.5) / (double) BANDS * expW), expH);
-      int gotLuma = averageLuma(got, (int) ((k + 0.5) / (double) BANDS * gotW), gotH);
+      int expLuma = averageLuma(expected, (int) ((k + 0.5) / BANDS * expW), expH);
+      int gotLuma = averageLuma(got, (int) ((k + 0.5) / BANDS * gotW), gotH);
       boolean clamped = expLuma >= 128 && gotLuma < expLuma - CLAMP_DELTA;
       log.info(
           "Band {}: expected luma {}, got {}, {}",
@@ -296,7 +347,7 @@ public final class ClampVerify {
     return n == 0 ? 0 : (int) (sum / n);
   }
 
-  private static void writePng(BufferedImage img, File out) throws Exception {
+  private static void writePng(BufferedImage img, File out) throws IOException {
     ImageIO.write(img, "png", out);
     log.info("Wrote captured frame to {}", out.getAbsolutePath());
   }

@@ -13,6 +13,7 @@ import java.awt.BorderLayout;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.swing.JPanel;
 import javax.swing.Timer;
@@ -75,8 +76,10 @@ public class MpvRenderPanel extends JPanel {
   // the offscreen framebuffer is also read back into a BufferedImage and handed
   // to this consumer (on the GL thread), then the seam is cleared. Used to
   // verify what the pipeline actually renders (e.g. the GL-clamp repro) without
-  // a screen capture.
-  private volatile Consumer<BufferedImage> frameCapture;
+  // a screen capture. An AtomicReference (not a volatile field) so the request
+  // is only ever claimed by one consumer (compare-and-set on the GL thread) and
+  // the field stays serializable.
+  private final AtomicReference<Consumer<BufferedImage>> frameCapture = new AtomicReference<>();
   // Set on the GL thread once a startup failure has been reported. The
   // redraw timer can still fire display() until the handler (which may stop
   // the application) actually runs; this flag keeps those late frames from
@@ -344,7 +347,7 @@ public class MpvRenderPanel extends JPanel {
    * @param consumer receives the captured frame, on the GL thread
    */
   public void requestFrameCapture(Consumer<BufferedImage> consumer) {
-    this.frameCapture = consumer;
+    this.frameCapture.set(consumer);
   }
 
   /**
@@ -358,11 +361,11 @@ public class MpvRenderPanel extends JPanel {
    * @param height the framebuffer height in pixels
    */
   private void maybeCaptureFrame(GL3 gl, int width, int height) {
-    Consumer<BufferedImage> consumer = this.frameCapture;
+    // Claim the request atomically so only one render pass captures it.
+    Consumer<BufferedImage> consumer = this.frameCapture.getAndSet(null);
     if (consumer == null) {
       return;
     }
-    this.frameCapture = null;
     ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
     gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, offscreenFbo);
     gl.glReadPixels(0, 0, width, height, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels);
