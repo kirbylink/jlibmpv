@@ -90,7 +90,11 @@ public final class ClampVerify {
         Files.deleteIfExists(source.toCleanup());
       }
       System.exit(code);
-    } catch (Exception e) {
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      log.error("Clamp verification interrupted", e);
+      System.exit(2);
+    } catch (IOException e) {
       log.error("Clamp verification failed: {}", e.getMessage(), e);
       System.exit(2);
     }
@@ -349,23 +353,6 @@ public final class ClampVerify {
       }
     }
     return n == 0 ? 0 : (int) (sum / n);
-  }
-
-  /**
-   * Restores owner-only permissions on the generated temporary image. The temp
-   * directory is publicly writable, so the default 0664 file would be readable
-   * by other users (java:S5443); nothing sensitive is in the file, but the file
-   * never needs to outlive this process, so owner-only is the right scope. Uses
-   * the portable {@link File} setters (not PosixFilePermissions) so the same
-   * code runs on the Windows VM.
-   *
-   * @param file the temporary file to lock down
-   */
-  private static void ownerOnly(File file) {
-    file.setReadable(false, true);
-    file.setReadable(true, false);
-    file.setWritable(false, true);
-    file.setWritable(true, false);
   }
 
   private static void writePng(BufferedImage img, File out) throws IOException {
