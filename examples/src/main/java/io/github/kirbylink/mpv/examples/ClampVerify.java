@@ -221,8 +221,12 @@ public final class ClampVerify {
    * @param expected the decoded test image, source of the band brightness
    * @param out where to write the captured frame
    * @return process exit code (0/1/3, see class JavaDoc)
+   * @throws IOException if the evidence frame cannot be written
+   * @throws InterruptedException if the wait for the first frame is interrupted
    */
-  private static int run(File source, BufferedImage expected, File out) throws Exception {
+  private static int run(
+      File source, BufferedImage expected, File out)
+      throws IOException, InterruptedException {
     List<MpvLibraryLocator> locators =
         List.of(new SystemPropertyLocator(), new OsDefaultLocator());
     MpvPlayer player = MpvPlayer.create(locators, new MpvConfig());
@@ -345,6 +349,23 @@ public final class ClampVerify {
       }
     }
     return n == 0 ? 0 : (int) (sum / n);
+  }
+
+  /**
+   * Restores owner-only permissions on the generated temporary image. The temp
+   * directory is publicly writable, so the default 0664 file would be readable
+   * by other users (java:S5443); nothing sensitive is in the file, but the file
+   * never needs to outlive this process, so owner-only is the right scope. Uses
+   * the portable {@link File} setters (not PosixFilePermissions) so the same
+   * code runs on the Windows VM.
+   *
+   * @param file the temporary file to lock down
+   */
+  private static void ownerOnly(File file) {
+    file.setReadable(false, true);
+    file.setReadable(true, false);
+    file.setWritable(false, true);
+    file.setWritable(true, false);
   }
 
   private static void writePng(BufferedImage img, File out) throws IOException {
