@@ -9,8 +9,10 @@ import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -87,7 +89,7 @@ public final class ClampVerify {
     try {
       int code = run(source.toLoad(), source.expected(), defaultEvidence(parsed, source));
       if (source.toCleanup() != null) {
-        Files.deleteIfExists(source.toCleanup());
+        deleteTempDir(source.toCleanup());
       }
       System.exit(code);
     } catch (InterruptedException e) {
@@ -108,7 +110,7 @@ public final class ClampVerify {
 
   /**
    * The source to verify: the decoded image, the file the player loads, and —
-   * for a generated ramp — the temporary file to delete afterwards.
+   * for a generated ramp — the temporary directory to delete afterwards.
    */
   private record Source(BufferedImage expected, File toLoad, Path toCleanup) {}
 
@@ -147,7 +149,7 @@ public final class ClampVerify {
    * @param image the test image file, or null for the generated default
    * @return the resolved source
    * @throws IOException if the given image is missing or unreadable, or the
-   *     temporary file cannot be written
+   *     temporary ramp cannot be written
    */
   private static Source resolveSource(File image) throws IOException {
     if (image != null) {
@@ -160,12 +162,48 @@ public final class ClampVerify {
       return new Source(expected, image, null);
     }
     BufferedImage expected = generateBands();
-    File temp = File.createTempFile("clamp-selftest-", ".png");
-    ImageIO.write(expected, "png", temp);
+    Path dir = Files.createTempDirectory("clamp-selftest-");
+    applyOwnerOnlyPermissions(dir);
+    File ramp = dir.resolve("ramp.png").toFile();
+    ImageIO.write(expected, "png", ramp);
     log.info(
         "Generated band ramp {}x{} at {}",
-        expected.getWidth(), expected.getHeight(), temp.getAbsolutePath());
-    return new Source(expected, temp, temp.toPath());
+        expected.getWidth(), expected.getHeight(), ramp.getAbsolutePath());
+    return new Source(expected, ramp, dir);
+  }
+
+  /**
+   * Locks the temporary ramp directory down to owner-only on POSIX so the
+   * generated file is never readable by other users (java:S5443). On non-POSIX
+   * filesystems the user's temp directory is already private to this user.
+   *
+   * @param dir the temporary directory to lock down
+   * @throws IOException if the permissions cannot be applied
+   */
+  private static void applyOwnerOnlyPermissions(Path dir) throws IOException {
+    try {
+      Files.setPosixFilePermissions(
+          dir, PosixFilePermissions.fromString("rwx------"));
+    } catch (UnsupportedOperationException ignored) {
+      // non-POSIX filesystem: the user's temp dir is already private
+    }
+  }
+
+  /**
+   * Best-effort removal of the temporary ramp directory and its contents; a
+   * leftover is harmless since the directory holds no sensitive data.
+   *
+   * @param dir the temporary directory to delete
+   */
+  private static void deleteTempDir(Path dir) {
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
+      for (Path file : files) {
+        Files.deleteIfExists(file);
+      }
+      Files.deleteIfExists(dir);
+    } catch (IOException e) {
+      log.debug("Could not delete temp ramp dir {}", dir, e);
+    }
   }
 
   /**
