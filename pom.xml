@@ -32,30 +32,30 @@
 
     <checkstyle.config.location>${maven.multiModuleProjectDirectory}/google_checks.xml</checkstyle.config.location>
 
-    <lombok.version>1.18.44</lombok.version>
-    <slf4j-api.version>2.0.17</slf4j-api.version>
+    <lombok.version>1.18.48</lombok.version>
+    <slf4j-api.version>2.0.20</slf4j-api.version>
     <jna.version>5.19.1</jna.version>
     <jogl.version>2.6.0</jogl.version>
 
-    <junit-jupiter.version>6.1.1</junit-jupiter.version>
-    <junit-platform-launcher.version>6.1.1</junit-platform-launcher.version>
-    <mockito-core.version>5.23.0</mockito-core.version>
-    <mockito-junit-jupiter.version>5.23.0</mockito-junit-jupiter.version>
+    <junit-jupiter.version>6.1.3</junit-jupiter.version>
+    <junit-platform-launcher.version>6.1.3</junit-platform-launcher.version>
+    <mockito-core.version>5.24.0</mockito-core.version>
+    <mockito-junit-jupiter.version>5.24.0</mockito-junit-jupiter.version>
     <assertj-core.version>3.27.7</assertj-core.version>
     <assertj-swing.version>3.17.1</assertj-swing.version>
     <awaitility.version>4.3.0</awaitility.version>
 
-    <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
-    <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
-    <maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
-    <maven-failsafe-plugin.version>3.5.5</maven-failsafe-plugin.version>
+    <jacoco-maven-plugin.version>0.8.15</jacoco-maven-plugin.version>
+    <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+    <maven-surefire-plugin.version>3.6.0</maven-surefire-plugin.version>
+    <maven-failsafe-plugin.version>3.6.0</maven-failsafe-plugin.version>
     <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
     <checkstyle.version>12.3.1</checkstyle.version>
-    <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
-    <maven-javadoc-plugin.version>3.11.2</maven-javadoc-plugin.version>
-    <maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
+    <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
+    <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
+    <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
-    <properties-maven-plugin.version>1.3.0</properties-maven-plugin.version>
+    <properties-maven-plugin.version>1.3.1</properties-maven-plugin.version>
     <sonar-maven-plugin.version>4.0.0.4121</sonar-maven-plugin.version>
   </properties>
 
