@@ -78,7 +78,7 @@ steps:
 - name: Package Maven Artifacts
   <<: *default_build_option
   commands:
-  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - mvn install -DskipTests=true -DskipITs=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
 
 - name: Run SonarQube Analysis
   <<: *default_build_option
@@ -192,7 +192,7 @@ steps:
 - name: Package Maven Artifacts
   <<: *default_build_option
   commands:
-  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - mvn install -DskipTests=true -DskipITs=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
 
 - name: Run SonarQube Analysis
   <<: *default_build_option
