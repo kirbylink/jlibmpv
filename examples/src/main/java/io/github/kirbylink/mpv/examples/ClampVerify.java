@@ -9,11 +9,14 @@ import io.github.kirbylink.mpv.swing.MpvRenderPanel;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -89,7 +92,7 @@ public final class ClampVerify {
     try {
       int code = run(source.toLoad(), source.expected(), defaultEvidence(parsed, source));
       if (source.toCleanup() != null) {
-        deleteTempDir(source.toCleanup());
+        Files.deleteIfExists(source.toCleanup());
       }
       System.exit(code);
     } catch (InterruptedException e) {
@@ -110,7 +113,7 @@ public final class ClampVerify {
 
   /**
    * The source to verify: the decoded image, the file the player loads, and —
-   * for a generated ramp — the temporary directory to delete afterwards.
+   * for a generated ramp — the temporary file to delete afterwards.
    */
   private record Source(BufferedImage expected, File toLoad, Path toCleanup) {}
 
@@ -162,48 +165,39 @@ public final class ClampVerify {
       return new Source(expected, image, null);
     }
     BufferedImage expected = generateBands();
-    Path dir = Files.createTempDirectory("clamp-selftest-");
-    applyOwnerOnlyPermissions(dir);
-    File ramp = dir.resolve("ramp.png").toFile();
-    ImageIO.write(expected, "png", ramp);
+    Path ramp = createOwnerOnlyTempFile("clamp-selftest-", "ramp.png");
+    ImageIO.write(expected, "png", ramp.toFile());
     log.info(
         "Generated band ramp {}x{} at {}",
-        expected.getWidth(), expected.getHeight(), ramp.getAbsolutePath());
-    return new Source(expected, ramp, dir);
+        expected.getWidth(), expected.getHeight(), ramp.toAbsolutePath());
+    return new Source(expected, ramp.toFile(), ramp);
   }
 
   /**
-   * Locks the temporary ramp directory down to owner-only on POSIX so the
-   * generated file is never readable by other users (java:S5443). On non-POSIX
-   * filesystems the user's temp directory is already private to this user.
+   * Creates a temporary file that is readable and writable only by the current
+   * user (java:S5443), so the generated ramp never sits in the shared temp dir
+   * with world-readable permissions. On POSIX the owner-only mode is applied
+   * atomically via a file attribute at creation; on other platforms the temp
+   * file's ACL already restricts it to the creating user, so no attribute is
+   * needed.
    *
-   * @param dir the temporary directory to lock down
-   * @throws IOException if the permissions cannot be applied
+   * @param prefix the file name prefix
+   * @param suffix the file name suffix (e.g. {@code "ramp.png"})
+   * @return the path of the created owner-only temporary file
+   * @throws IOException if the temporary file cannot be created
    */
-  private static void applyOwnerOnlyPermissions(Path dir) throws IOException {
-    try {
-      Files.setPosixFilePermissions(
-          dir, PosixFilePermissions.fromString("rwx------"));
-    } catch (UnsupportedOperationException ignored) {
-      // non-POSIX filesystem: the user's temp dir is already private
+  private static Path createOwnerOnlyTempFile(String prefix, String suffix)
+      throws IOException {
+    boolean posix =
+        FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
+    if (posix) {
+      Set<PosixFilePermission> perms =
+          PosixFilePermissions.fromString("rw-------");
+      FileAttribute<Set<PosixFilePermission>> attr =
+          PosixFilePermissions.asFileAttribute(perms);
+      return Files.createTempFile(prefix, suffix, attr);
     }
-  }
-
-  /**
-   * Best-effort removal of the temporary ramp directory and its contents; a
-   * leftover is harmless since the directory holds no sensitive data.
-   *
-   * @param dir the temporary directory to delete
-   */
-  private static void deleteTempDir(Path dir) {
-    try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
-      for (Path file : files) {
-        Files.deleteIfExists(file);
-      }
-      Files.deleteIfExists(dir);
-    } catch (IOException e) {
-      log.debug("Could not delete temp ramp dir {}", dir, e);
-    }
+    return Files.createTempFile(prefix, suffix);
   }
 
   /**
