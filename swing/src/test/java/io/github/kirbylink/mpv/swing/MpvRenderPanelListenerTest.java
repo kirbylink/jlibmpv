@@ -238,6 +238,117 @@ class MpvRenderPanelListenerTest {
     }
 
     @Test
+    void shouldRenderAtNativeSizeAndBlitLinear_whenVideoMustBeUpscaled() {
+      // The OTR case: a square-pixel 4:3 video (720x540) shown in a 16:9 640x360
+      // window. mpv must render 1:1 into a native-sized framebuffer (where it is
+      // reliable) and the panel takes over the scale with a GL_LINEAR blit into
+      // the centered fit region. Square pixels: the display size equals the
+      // native size, so the fit is computed from both.
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.getDisplaySize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      // mpv renders into the native video FBO at the video's own size (scale
+      // 1.0), not the window size.
+      verify(player).onGlDisplay(7, 720, 540);
+      // The window buffer is cleared so the pillarbox bars are black...
+      verify(gl3).glClear(GL.GL_COLOR_BUFFER_BIT);
+      // ...and the scaled frame is blitted into the centered fit region
+      // (4:3 into 16:9: fit height 360, fit width 480, centered at x=80).
+      verify(gl3).glBlitFramebuffer(0, 0, 720, 540, 80, 0, 560, 360,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_LINEAR);
+      // The final (already scaled) window buffer is then presented.
+      verify(gl3).glBlitFramebuffer(0, 0, SURF_W, SURF_H, 0, 0, SURF_W, SURF_H,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+    }
+
+    @Test
+    void shouldFitByDisplaySize_whenVideoIsAnamorphic() {
+      // Anamorphic 16:9 TV recording: 720x576 (5:4) native, 1024x576 display
+      // size (SAR 16:15). Shown in a 16:9 1024x576 window, mpv's own fit fills
+      // the whole window — the fit must be computed from the DISPLAY size, not
+      // the native one (fitting the native 5:4 would pillarbox it).
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 576));
+      when(player.getDisplaySize()).thenReturn(new MpvPlayer.VideoSize(1024, 576));
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(1024);
+      when(drawable.getSurfaceHeight()).thenReturn(576);
+
+      panel.glDisplay(drawable);
+
+      // mpv still renders 1:1 into the NATIVE-sized FBO (scale 1.0 stays
+      // reliable; the pixel-aspect stretch rides on the blit).
+      verify(player).onGlDisplay(7, 720, 576);
+      verify(gl3).glClear(GL.GL_COLOR_BUFFER_BIT);
+      // mpv applies the pixel-aspect correction inside the native FBO, fitting
+      // the 16:9 (1024x576) frame into the 720x576 surface: content 720x405,
+      // centered at y=85 (letterbox bars top and bottom). Only that content
+      // sub-region is blitted into the full-window fit — blitting the whole FBO
+      // would stretch the bars along with the frame and distort it.
+      verify(gl3).glBlitFramebuffer(0, 85, 720, 490, 0, 0, 1024, 576,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_LINEAR);
+      verify(gl3).glBlitFramebuffer(0, 0, 1024, 576, 0, 0, 1024, 576,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+    }
+
+    @Test
+    void shouldFitByNativeSize_whenDisplaySizeIsNotYetAvailable() {
+      // Before the display size is known (e.g. right after a track switch) the
+      // fit falls back to the native size, same as before the display-size fix.
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.getDisplaySize()).thenReturn(new MpvPlayer.VideoSize(0, 0));
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(player).onGlDisplay(7, 720, 540);
+      verify(gl3).glBlitFramebuffer(0, 0, 720, 540, 80, 0, 560, 360,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_LINEAR);
+    }
+
+    @Test
+    void shouldRenderDirectly_whenVideoAlreadyMatchesWindow() {
+      // When the video already matches the window size there is no scaling, so
+      // mpv renders straight into the window-sized offscreen FBO exactly as
+      // before this fix (no native FBO, no linear blit).
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(SURF_W, SURF_H));
+      when(player.isRenderCtxReady()).thenReturn(true);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(player).onGlDisplay(7, SURF_W, SURF_H);
+      verify(gl3, never()).glClear(GL.GL_COLOR_BUFFER_BIT);
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), eq(GL.GL_LINEAR));
+      verify(gl3).glBlitFramebuffer(0, 0, SURF_W, SURF_H, 0, 0, SURF_W, SURF_H,
+          GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
+    }
+
+    @Test
     void shouldDrainBenignGlError_whenBlitLeavesOnePending() {
       stubGenFramebuffers(7);
       stubGenTextures(9);
@@ -334,6 +445,37 @@ class MpvRenderPanelListenerTest {
 
       verify(gl3, times(1)).glReadPixels(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
           (java.nio.Buffer) any());
+    }
+  }
+
+  @Nested
+  class FitRegion {
+
+    @Test
+    void shouldPillarbox_whenVideoIsNarrowerThanWindow() {
+      // A 4:3 video (720x540) in a 16:9 window (1024x576): fits the height and
+      // leaves equal bars left and right.
+      MpvRenderPanel.FitRegion region =
+          MpvRenderPanel.fitRegion(1024, 576, 720, 540);
+
+      assertThat(region).isEqualTo(new MpvRenderPanel.FitRegion(128, 0, 768, 576));
+    }
+
+    @Test
+    void shouldLetterbox_whenVideoIsWiderThanWindow() {
+      // A 2.4:1 video (1920x800) in a 16:9 window (1024x576): fits the width
+      // and leaves equal bars top and bottom.
+      MpvRenderPanel.FitRegion region =
+          MpvRenderPanel.fitRegion(1024, 576, 1920, 800);
+
+      assertThat(region).isEqualTo(new MpvRenderPanel.FitRegion(0, 74, 1024, 427));
+    }
+
+    @Test
+    void shouldFillExactly_whenVideoMatchesWindowAspect() {
+      MpvRenderPanel.FitRegion region = MpvRenderPanel.fitRegion(640, 360, 640, 360);
+
+      assertThat(region).isEqualTo(new MpvRenderPanel.FitRegion(0, 0, 640, 360));
     }
   }
 

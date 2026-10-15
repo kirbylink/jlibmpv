@@ -93,6 +93,19 @@ public class MpvPlayer implements AutoCloseable {
   private static final String PROP_TIME_POS = "time-pos";
   private static final String PROP_DURATION = "duration";
   private static final String PROP_PAUSE = "pause";
+  // Native video frame size (aliases of video-params/w and video-params/h).
+  // Read by getVideoSize() so the GL render panel can render 1:1 into a
+  // native-sized framebuffer and take over the scaling itself (see MpvRenderPanel).
+  private static final String PROP_VIDEO_WIDTH = "width";
+  private static final String PROP_VIDEO_HEIGHT = "height";
+  // Aspect-corrected display size (aliases of video-out-params/dw and
+  // video-out-params/dh): the frame size after aspect scaling. For anamorphic
+  // content (e.g. 720x576 16:9 with SAR 16:15) this is wider than the native
+  // frame size; for square-pixel content it equals it. Read by
+  // getDisplaySize() so the GL render panel can fit the frame the way mpv's
+  // own internal fit does (see MpvRenderPanel).
+  private static final String PROP_DISPLAY_WIDTH = "dwidth";
+  private static final String PROP_DISPLAY_HEIGHT = "dheight";
   // seek option values
   private static final String SEEK_EXACT = "exact";
   private static final String SEEK_RELATIVE = "relative";
@@ -990,6 +1003,111 @@ public class MpvPlayer implements AutoCloseable {
       }
     }
     return cachedDuration;
+  }
+
+  /**
+   * The native (decoded) video frame size in pixels, as reported by the
+   * {@code width} and {@code height} mpv properties (aliases of
+   * {@code video-params/w} and {@code video-params/h}).
+   *
+   * <p>Both components are {@code 0} until a video track has been decoded, and
+   * stay {@code 0} for media without a video stream. The value tracks the
+   * current track, so it updates when the video reconfigures (e.g. a track
+   * switch or a resolution change in live/variable-resolution media).</p>
+   *
+   * <p>Thread-safe: the underlying properties are read under the player
+   * monitor, so this may be called from the GL render thread that drives
+   * {@link #onGlDisplay(int, int, int)}.</p>
+   *
+   * @return the current native frame size, or {@link VideoSize#empty()} until it is known
+   */
+  public VideoSize getVideoSize() {
+    return readSize(PROP_VIDEO_WIDTH, PROP_VIDEO_HEIGHT);
+  }
+
+  /**
+   * The aspect-corrected display size of the current video frame in pixels, as
+   * reported by the {@code dwidth} and {@code dheight} mpv properties (aliases
+   * of {@code video-out-params/dw} and {@code video-out-params/dh}).
+   *
+   * <p>This is the size mpv's own internal fit uses: it equals the native
+   * frame size for square-pixel content, but differs for anamorphic content
+   * (e.g. a 720x576 16:9 recording reports 720x576 native and 1024x576 as its
+   * display size). A render panel that scales the frame itself should fit
+   * against this size, not {@link #getVideoSize()}, to reproduce mpv's own
+   * letterboxing/pillarboxing.</p>
+   *
+   * <p>Both components are {@code 0} until a video track has been decoded, and
+   * stay {@code 0} for media without a video stream. Thread-safe like
+   * {@link #getVideoSize()}.</p>
+   *
+   * @return the current aspect-corrected display size, or {@link VideoSize#empty()} until it is known
+   */
+  public VideoSize getDisplaySize() {
+    return readSize(PROP_DISPLAY_WIDTH, PROP_DISPLAY_HEIGHT);
+  }
+
+  /**
+   * Reads a frame size from two integer mpv properties.
+   *
+   * @param widthProperty the property carrying the width
+   * @param heightProperty the property carrying the height
+   * @return the size, with any unreadable component reported as {@code 0}
+   */
+  private VideoSize readSize(String widthProperty, String heightProperty) {
+    return new VideoSize(queryIntProperty(widthProperty), queryIntProperty(heightProperty));
+  }
+
+  /**
+   * Reads an integer property from the mpv handle, returning {@code 0} when the
+   * handle is absent, the property is unavailable, or its value is not a
+   * positive integer. Runs under the player monitor for the same reason
+   * {@link #getCurrentTime()} and {@link #getDuration()} do.
+   *
+   * @param name the mpv property name
+   * @return the property value as an int, or {@code 0} when it cannot be read
+   */
+  private int queryIntProperty(String name) {
+    synchronized (this) {
+      if (handle == null) {
+        return 0;
+      }
+      try (Memory v = new Memory(8)) {
+        if (mpv.mpv_get_property(handle, name, Libmpv.MPV_FORMAT_INT64, v) == 0) {
+          long value = v.getLong(0);
+          return value > 0 ? (int) value : 0;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * A video frame size in pixels. {@code (0, 0)} means "not (yet) known" —
+   * for example before a video track has been decoded, or for audio-only media.
+   *
+   * @param width the frame width in pixels (0 if unknown)
+   * @param height the frame height in pixels (0 if unknown)
+   */
+  public record VideoSize(int width, int height) {
+    /**
+     * A size that is not (yet) known.
+     *
+     * @return the empty (0, 0) size
+     */
+    public static VideoSize empty() {
+      return new VideoSize(0, 0);
+    }
+
+    /**
+     * Whether both components are positive, i.e. the size of a decodable video
+     * frame is actually known.
+     *
+     * @return {@code true} if width and height are both greater than zero
+     */
+    public boolean valid() {
+      return width > 0 && height > 0;
+    }
   }
 
   public void frameStep() {

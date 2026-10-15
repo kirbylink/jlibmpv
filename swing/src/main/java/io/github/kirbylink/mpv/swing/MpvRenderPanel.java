@@ -64,12 +64,23 @@ public class MpvRenderPanel extends JPanel {
   private final transient MpvPlayer player;
   private GLCanvas canvas;
   private Timer redrawTimer;
-  // Offscreen FBO mpv renders into; display() blits it into the window.
-  // Native objects are only touched on the GL thread (see ensureOffscreenFbo).
+  // Window-sized framebuffer holding the final (scaled, pillarboxed) frame.
+  // display() blits it into the window; frame capture reads it. mpv is NOT
+  // always rendered into it: when the video must be scaled, mpv renders 1:1
+  // into videoFbo (native size) and this panel takes over the scale. Native
+  // objects are only touched on the GL thread (see ensureOffscreenFbo).
   private int offscreenFbo = 0;
   private int offscreenTexture = 0;
   private int offscreenWidth = 0;
   private int offscreenHeight = 0;
+  // Native video-sized framebuffer. When the video must be upscaled (or
+  // downscaled) into the window, mpv renders into this framebuffer at its own
+  // resolution (scale 1.0, where it is reliable) and this panel blits the
+  // scaled result into offscreenFbo. Allocated on the GL thread only.
+  private int videoFbo = 0;
+  private int videoTexture = 0;
+  private int videoWidth = 0;
+  private int videoHeight = 0;
   private boolean fboAllocationFailed = false;
 
   // One-shot frame capture seam. When non-null, the next frame rendered into
@@ -270,6 +281,7 @@ public class MpvRenderPanel extends JPanel {
    */
   void glDispose(GLAutoDrawable drawable) {
     releaseOffscreenFbo(drawable.getGL());
+    releaseVideoFbo(drawable.getGL());
     player.onGlDispose();
   }
 
@@ -309,14 +321,100 @@ public class MpvRenderPanel extends JPanel {
     if (offscreenFbo == 0) {
       return; // allocation failed; error already logged once
     }
-    if (player.isRenderCtxReady()) {
-      player.onGlDisplay(offscreenFbo, w, h);
+
+    boolean rendered = renderFrame(gl, w, h);
+    if (rendered) {
       maybeCaptureFrame(gl, w, h);
     }
-    // Present: copy the rendered frame into the window. Only the color
-    // buffer is blitted — the window's default framebuffer may have no
-    // depth/stencil attachments, which a depth-inclusive blit would
-    // reject.
+    presentToWindow(gl, w, h);
+  }
+
+  /**
+   * Renders one frame into {@code offscreenFbo} and reports whether a frame was
+   * actually rendered (so the caller only captures when there is content).
+   *
+   * <p>When the video needs to be scaled to fit the window (its native size
+   * differs from the surface size), mpv renders 1:1 into a native-sized
+   * framebuffer ({@link #videoFbo}) and this panel takes over the scale with a
+   * {@code GL_LINEAR} blit into the centered fit region. Rendering at scale 1.0
+   * avoids a driver bug (seen on some Mesa/SVGA3D GPUs) that corrupts an
+   * upscaled frame rendered straight into the offscreen framebuffer; the blit
+   * itself is unaffected by that bug. When no scaling is needed (no video yet,
+   * or the video already matches the window) mpv renders straight into
+   * {@code offscreenFbo}, exactly as before this fix.</p>
+   *
+   * <p>Both the window fit region and the blit source are computed from the
+   * <em>aspect-corrected display size</em> ({@link MpvPlayer#getDisplaySize()},
+   * e.g. 1024x576 for a 720x576 16:9 anamorphic frame), not from the native
+   * size — that reproduces mpv's own internal letterbox/pillarbox decision.
+   * mpv already applies the pixel-aspect correction inside the native FBO,
+   * fitting the (display-sized) frame into it and padding the rest with black
+   * bars; so the actual image only occupies a sub-region of the FBO when the
+   * display aspect differs from the native one. The blit therefore copies only
+   * that content sub-region, not the whole FBO — stretching the whole FBO would
+   * scale those internal bars along with the frame and distort it (e.g. an
+   * anamorphic 720x576 16:9 frame would come out 2.5:1). For square-pixel
+   * content the display size equals the native size, the content sub-region is
+   * the entire FBO, and the blit is unchanged.</p>
+   *
+   * @param gl the current GL context of the canvas
+   * @param w the surface width in pixels
+   * @param h the surface height in pixels
+   * @return whether a frame was rendered into {@code offscreenFbo}
+   */
+  private boolean renderFrame(GL3 gl, int w, int h) {
+    MpvPlayer.VideoSize video = player.getVideoSize();
+    if (video == null || !video.valid() || (video.width() == w && video.height() == h)) {
+      if (!player.isRenderCtxReady()) {
+        return false;
+      }
+      player.onGlDisplay(offscreenFbo, w, h);
+      return true;
+    }
+    if (!player.isRenderCtxReady()) {
+      return false;
+    }
+    int vw = video.width();
+    int vh = video.height();
+    MpvPlayer.VideoSize display = player.getDisplaySize();
+    if (display == null || !display.valid()) {
+      display = video; // not available (e.g. no aspect metadata): fit by native size
+    }
+    ensureVideoFbo(gl, vw, vh);
+    if (videoFbo == 0) {
+      return false; // allocation failed; error already logged once
+    }
+    // Clear the window buffer first so the pillarbox/letterbox bars are black.
+    gl.glBindFramebuffer(GL.GL_FRAMEBUFFER, offscreenFbo);
+    gl.glClear(GL.GL_COLOR_BUFFER_BIT);
+    player.onGlDisplay(videoFbo, vw, vh);
+    // mpv fits the (aspect-corrected) frame inside the native FBO, so for
+    // anamorphic content only a sub-region of it holds the image (the rest is
+    // letterbox/pillarbox padding). Copy that content region, not the whole FBO.
+    FitRegion content = fitRegion(vw, vh, display.width(), display.height());
+    FitRegion region = fitRegion(w, h, display.width(), display.height());
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, videoFbo);
+    gl.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, offscreenFbo);
+    gl.glBlitFramebuffer(
+        content.x(), content.y(), content.x() + content.width(), content.y() + content.height(),
+        region.x(), region.y(), region.x() + region.width(), region.y() + region.height(),
+        GL.GL_COLOR_BUFFER_BIT, GL.GL_LINEAR);
+    gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, 0);
+    gl.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, 0);
+    return true;
+  }
+
+  /**
+   * Copies the final frame (already in {@code offscreenFbo}, scaled and
+   * pillarboxed if needed) into the window's default framebuffer. Only the
+   * color buffer is blitted — the window's default framebuffer may have no
+   * depth/stencil attachments, which a depth-inclusive blit would reject.
+   *
+   * @param gl the current GL context of the canvas
+   * @param w the surface width in pixels
+   * @param h the surface height in pixels
+   */
+  private void presentToWindow(GL3 gl, int w, int h) {
     gl.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, offscreenFbo);
     gl.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, 0);
     gl.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST);
@@ -330,6 +428,46 @@ public class MpvRenderPanel extends JPanel {
       log.debug("Drained a benign GL error after blitting into the window");
     }
   }
+
+  /**
+   * Computes the centered, aspect-preserving region of a {@code windowW x
+   * windowH} surface into which a {@code videoW x videoH} frame is scaled
+   * (leaving pillarbox/letterbox bars). This is the inverse of the blit source
+   * in {@link #renderFrame(GL3, int, int)}.
+   *
+   * @param windowW the surface width in pixels
+   * @param windowH the surface height in pixels
+   * @param videoW the video frame width in pixels
+   * @param videoH the video frame height in pixels
+   * @return the fit region in surface coordinates
+   */
+  static FitRegion fitRegion(int windowW, int windowH, int videoW, int videoH) {
+    double windowAspect = (double) windowW / windowH;
+    double videoAspect = (double) videoW / videoH;
+    int fitW;
+    int fitH;
+    if (windowAspect < videoAspect) {
+      fitW = windowW;
+      fitH = (int) Math.round(windowW / videoAspect);
+    } else {
+      fitH = windowH;
+      fitW = (int) Math.round(windowH * videoAspect);
+    }
+    int x = (windowW - fitW) / 2;
+    int y = (windowH - fitH) / 2;
+    return new FitRegion(x, y, fitW, fitH);
+  }
+
+  /**
+   * The centered, aspect-preserving region a frame is scaled into, in surface
+   * (top-left origin) pixel coordinates.
+   *
+   * @param x the left edge of the region
+   * @param y the top edge of the region
+   * @param width the region width
+   * @param height the region height
+   */
+  record FitRegion(int x, int y, int width, int height) {}
 
   /**
    * Requests a one-shot capture of the next frame this panel renders. When the
@@ -482,6 +620,84 @@ public class MpvRenderPanel extends JPanel {
     }
     offscreenWidth = 0;
     offscreenHeight = 0;
+  }
+
+  /**
+   * Creates (or resizes) the native video-sized framebuffer mpv renders 1:1
+   * into when the frame must be scaled to fit the window. It is a normal
+   * RGBA8 framebuffer object, created the same way as {@link #offscreenFbo};
+   * only its size follows the video, not the window. It is allocated on demand
+   * (when scaling is first needed) and released when the window is torn down.
+   *
+   * <p>Called on the GL thread from {@code display()}.</p>
+   *
+   * @param gl the current GL context of the canvas
+   * @param width the video frame width in pixels
+   * @param height the video frame height in pixels
+   */
+  void ensureVideoFbo(GL gl, int width, int height) {
+    if (videoFbo != 0 && width == videoWidth && height == videoHeight) {
+      return;
+    }
+    releaseVideoFbo(gl);
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+
+    IntBuffer fboIds = IntBuffer.allocate(1);
+    IntBuffer texIds = IntBuffer.allocate(1);
+    gl.glGenFramebuffers(1, fboIds);
+    int fbo = fboIds.get(0);
+    gl.glGenTextures(1, texIds);
+    int texture = texIds.get(0);
+
+    gl.glBindTexture(GL.GL_TEXTURE_2D, texture);
+    gl.glTexImage2D(
+        GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, width, height, 0, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null);
+    gl.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST);
+    gl.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST);
+    gl.glBindTexture(GL.GL_TEXTURE_2D, 0);
+
+    gl.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo);
+    gl.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, texture, 0);
+    int status = gl.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0);
+    if (status != GL.GL_FRAMEBUFFER_COMPLETE) {
+      gl.glDeleteFramebuffers(1, new int[] {fbo}, 0);
+      gl.glDeleteTextures(1, new int[] {texture}, 0);
+      fboAllocationFailed = true;
+      log.error(
+          "Could not create the native video render framebuffer (status 0x{}); "
+              + "video will not render. Fallback: relaunch with --sw (software"
+              + " rendering).",
+          Integer.toHexString(status));
+      return;
+    }
+
+    videoFbo = fbo;
+    videoTexture = texture;
+    videoWidth = width;
+    videoHeight = height;
+  }
+
+  /**
+   * Deletes the native video-sized framebuffer and its color texture, if any.
+   * Called on the GL thread from {@code display()} (when the video size
+   * changes) and {@code dispose()}.
+   *
+   * @param gl the current GL context of the canvas
+   */
+  private void releaseVideoFbo(GL gl) {
+    if (videoTexture != 0) {
+      gl.glDeleteTextures(1, new int[] {videoTexture}, 0);
+      videoTexture = 0;
+    }
+    if (videoFbo != 0) {
+      gl.glDeleteFramebuffers(1, new int[] {videoFbo}, 0);
+      videoFbo = 0;
+    }
+    videoWidth = 0;
+    videoHeight = 0;
   }
 
   /**
