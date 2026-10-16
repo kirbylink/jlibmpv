@@ -211,6 +211,16 @@ public final class ScaleVerify {
       }
       return new int[0];
     }
+
+    /**
+     * Prints the usage and terminates the process.
+     */
+    private static void usage() {
+      log.error(
+          "usage: ScaleVerify [--sw] [--dither <v>] [--scale <v>] [--cscale <v>] "
+              + "[--size WxH]... [--evidence-dir <dir>]");
+      System.exit(2);
+    }
   }
 
   /**
@@ -652,12 +662,5 @@ public final class ScaleVerify {
       prev = rgb;
     }
     return new RampMetric(steps.size(), maxPlateau);
-  }
-
-  private static void usage() {
-    log.error(
-        "usage: ScaleVerify [--sw] [--dither <v>] [--scale <v>] [--cscale <v>] "
-            + "[--size WxH]... [--evidence-dir <dir>]");
-    System.exit(2);
   }
 }
