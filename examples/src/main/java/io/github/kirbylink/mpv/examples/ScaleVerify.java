@@ -13,7 +13,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -93,6 +95,9 @@ public final class ScaleVerify {
   // a banding plateau. A clean ramp of 256 steps over ~720-768px yields a
   // plateau of at most ~3-4px; banding shows plateaus of 10px or more.
   private static final int BANDING_PLATEAU_PX = 12;
+  // Log label for libmpv options left at their default (no --dither/--scale/
+  // --cscale argument given).
+  private static final String DEFAULT_OPTION_LABEL = "<default>";
 
   private ScaleVerify() {
   }
@@ -108,72 +113,7 @@ public final class ScaleVerify {
    *     default: current directory)
    */
   public static void main(String[] args) {
-    String dither = null;
-    String scale = null;
-    String cscale = null;
-    File evidenceDir = new File(".");
-    List<int[]> sizes = new ArrayList<>();
-    boolean explicitSizes = false;
-    boolean software = false;
-    List<String> positional = new ArrayList<>();
-    for (int i = 0; i < args.length; i++) {
-      switch (args[i]) {
-        case "--sw" -> software = true;
-        case "--dither" -> {
-          if (i + 1 >= args.length) {
-            usage();
-          }
-          dither = args[++i];
-        }
-        case "--scale" -> {
-          if (i + 1 >= args.length) {
-            usage();
-          }
-          scale = args[++i];
-        }
-        case "--cscale" -> {
-          if (i + 1 >= args.length) {
-            usage();
-          }
-          cscale = args[++i];
-        }
-        case "--size" -> {
-          if (i + 1 >= args.length) {
-            usage();
-          }
-          String size = args[++i];
-          int x = size.indexOf('x');
-          if (x <= 0 || x == size.length() - 1) {
-            usage();
-          }
-          int w = 0;
-          int h = 0;
-          try {
-            w = Integer.parseInt(size.substring(0, x));
-            h = Integer.parseInt(size.substring(x + 1));
-          } catch (NumberFormatException e) {
-            usage();
-          }
-          sizes.add(new int[] {w, h});
-          explicitSizes = true;
-        }
-        case "--evidence-dir" -> {
-          if (i + 1 >= args.length) {
-            usage();
-          }
-          evidenceDir = new File(args[++i]);
-        }
-        default -> positional.add(args[i]);
-      }
-    }
-    if (!positional.isEmpty()) {
-      usage();
-    }
-    if (!explicitSizes) {
-      sizes.add(new int[] {SRC_W, SRC_H});
-      sizes.add(new int[] {UP_W, UP_H});
-    }
-
+    Options options = Options.parse(args);
     File ramp;
     try {
       ramp = writeRamp();
@@ -184,7 +124,7 @@ public final class ScaleVerify {
     }
 
     try {
-      int code = run(ramp, dither, scale, cscale, sizes, evidenceDir, software);
+      int code = run(ramp, options);
       Files.deleteIfExists(ramp.toPath());
       System.exit(code);
     } catch (InterruptedException e) {
@@ -195,6 +135,93 @@ public final class ScaleVerify {
       log.error("Scale verification failed: {}", e.getMessage(), e);
       System.exit(2);
     }
+  }
+
+  /**
+   * The parsed command line options of this probe: the libmpv options to
+   * forward, the frame sizes to test, the evidence directory, and whether to
+   * run the CPU software render API.
+   */
+  private static final class Options {
+    private boolean software;
+    private String dither;
+    private String scale;
+    private String cscale;
+    private File evidenceDir = new File(".");
+    private final List<int[]> sizes = new ArrayList<>();
+
+    /**
+     * Parses the command line, substituting the default frame sizes (720x540
+     * and 1024x576) when none were given explicitly.
+     *
+     * @param args the raw command line arguments
+     * @return the parsed options
+     */
+    static Options parse(String[] args) {
+      Options options = new Options();
+      Iterator<String> it = Arrays.asList(args).iterator();
+      while (it.hasNext()) {
+        switch (it.next()) {
+          case "--sw" -> options.software = true;
+          case "--dither" -> options.dither = requireValue(it);
+          case "--scale" -> options.scale = requireValue(it);
+          case "--cscale" -> options.cscale = requireValue(it);
+          case "--evidence-dir" -> options.evidenceDir = new File(requireValue(it));
+          case "--size" -> options.sizes.add(parseSize(requireValue(it)));
+          default -> usage();
+        }
+      }
+      if (options.sizes.isEmpty()) {
+        options.sizes.add(new int[] {SRC_W, SRC_H});
+        options.sizes.add(new int[] {UP_W, UP_H});
+      }
+      return options;
+    }
+  }
+
+  /**
+   * The value following an option flag, exiting with the usage on a missing one.
+   *
+   * @param it the argument iterator positioned just after the flag
+   * @return the flag's value
+   */
+  private static String requireValue(Iterator<String> it) {
+    if (!it.hasNext()) {
+      usage();
+    }
+    return it.next();
+  }
+
+  /**
+   * Parses a {@code WxH} frame size argument, exiting with the usage on a
+   * malformed value.
+   *
+   * @param size the {@code WxH} argument value
+   * @return the parsed size
+   */
+  private static int[] parseSize(String size) {
+    int x = size.indexOf('x');
+    if (x <= 0 || x == size.length() - 1) {
+      usage();
+    }
+    try {
+      return new int[] {Integer.parseInt(size.substring(0, x)),
+          Integer.parseInt(size.substring(x + 1))};
+    } catch (NumberFormatException e) {
+      usage();
+    }
+    return null;
+  }
+
+  /**
+   * A log-friendly rendering of a libmpv option value, marking the default
+   * when the option was not passed on the command line.
+   *
+   * @param value the option value, or null for the default
+   * @return the value, or a label naming the default
+   */
+  private static String optionLabel(String value) {
+    return value == null ? DEFAULT_OPTION_LABEL : value;
   }
 
   /**
@@ -261,7 +288,9 @@ public final class ScaleVerify {
     float p = v * (1 - s);
     float q = v * (1 - f * s);
     float t = v * (1 - (1 - f) * s);
-    float r, g, b;
+    float r;
+    float g;
+    float b;
     switch (i % 6) {
       case 0 -> {
         r = v;
@@ -306,32 +335,24 @@ public final class ScaleVerify {
    * the banding metrics, and writes the evidence PNGs.
    *
    * @param ramp the ramp file to load
-   * @param dither libmpv {@code dither} option value, or null for the default
-   * @param scale libmpv {@code scale} option value, or null for the default
-   * @param cscale libmpv {@code cscale} option value, or null for the default
-   * @param sizes the frame sizes to test, as {width, height} pairs
-   * @param evidenceDir where to write the captured frames
+   * @param options the parsed command line options
    * @return process exit code (0/1/2/3, see class JavaDoc)
    * @throws IOException if the evidence frames cannot be written
    * @throws InterruptedException if the wait for a frame is interrupted
    */
-  private static int run(
-      File ramp, String dither, String scale, String cscale,
-      List<int[]> sizes, File evidenceDir, boolean software)
+  private static int run(File ramp, Options options)
       throws IOException, InterruptedException {
     log.info(
         "Render API: {} | dither={} | scale={} | cscale={}",
-        software ? "SOFTWARE" : "OPENGL",
-        dither == null ? "<default>" : dither,
-        scale == null ? "<default>" : scale,
-        cscale == null ? "<default>" : cscale);
+        options.software ? "SOFTWARE" : "OPENGL",
+        optionLabel(options.dither),
+        optionLabel(options.scale),
+        optionLabel(options.cscale));
 
     int worst = 0;
-    for (int[] size : sizes) {
+    for (int[] size : options.sizes) {
       String label = size[0] + "x" + size[1];
-      boolean banded =
-          renderAndMeasure(ramp, dither, scale, cscale, size[0], size[1], label, evidenceDir, software);
-      if (banded) {
+      if (renderAndMeasure(ramp, options, size, label)) {
         worst = 1;
       }
     }
@@ -353,41 +374,39 @@ public final class ScaleVerify {
    * Renders the ramp into a frame of the given size, captures the frame,
    * measures the luma and hue ramp banding, and writes the evidence PNG.
    *
-   * @param ramp the ramp file to load
-   * @param dither libmpv {@code dither} option value, or null
-   * @param scale libmpv {@code scale} option value, or null
-   * @param cscale libmpv {@code cscale} option value, or null
-   * @param frameW frame width in pixels
-   * @param frameH frame height in pixels
+* @param ramp the ramp file to load
+   * @param options the parsed command line options
+   * @param size the frame size under test, as {width, height}
    * @param label a short label for log lines (e.g. "1:1", "upscaled")
-   * @param evidenceDir where to write the captured frame
    * @return true if strong banding was detected
    * @throws IOException if the evidence frame cannot be written
-   * @throws InterruptedException if the wait for the frame is interrupted
+   * @throws InterruptedException if the wait for a frame is interrupted
    */
-  private static boolean renderAndMeasure(
-      File ramp, String dither, String scale, String cscale,
-      int frameW, int frameH, String label, File evidenceDir, boolean software)
+  private static boolean renderAndMeasure(File ramp, Options options, int[] size, String label)
       throws IOException, InterruptedException {
+    int frameW = size[0];
+    int frameH = size[1];
     List<MpvLibraryLocator> locators =
         List.of(new SystemPropertyLocator(), new OsDefaultLocator());
     MpvConfig config =
-        software ? new MpvConfig().renderApi(MpvConfig.RenderApi.SOFTWARE) : new MpvConfig();
+        options.software
+            ? new MpvConfig().renderApi(MpvConfig.RenderApi.SOFTWARE)
+            : new MpvConfig();
     MpvPlayer player = MpvPlayer.create(locators, config);
-    if (software) {
+    if (options.software) {
       // The software target size is the frame the player upscales into on the
       // CPU — set it to the frame size under test so the same 720x540 -> WxH
       // upscale runs through mpv's scaler without any GL draw.
       player.setSwTargetSize(frameW, frameH);
     }
-    if (dither != null) {
-      player.setOption("dither", dither);
+    if (options.dither != null) {
+      player.setOption("dither", options.dither);
     }
-    if (scale != null) {
-      player.setOption("scale", scale);
+    if (options.scale != null) {
+      player.setOption("scale", options.scale);
     }
-    if (cscale != null) {
-      player.setOption("cscale", cscale);
+    if (options.cscale != null) {
+      player.setOption("cscale", options.cscale);
     }
     player.setStartPaused(false);
 
@@ -400,8 +419,8 @@ public final class ScaleVerify {
       player.loadFile(ramp.getAbsolutePath());
 
       BufferedImage got;
-      if (software) {
-        got = awaitSoftwareFrame(player, label);
+      if (options.software) {
+        got = awaitSoftwareFrame(player);
       } else {
         panel = new MpvRenderPanel(player);
         panel.start();
@@ -424,8 +443,8 @@ public final class ScaleVerify {
             CAPTURE_TIMEOUT_S, label);
         return false;
       }
-      // The software frame is shared and mutated in place by the render loop;
-      // copy it so the measurement and the PNG reflect one stable frame.
+      // The software frame is shared and mutated in place by the render loop.
+      // Copy it so the measurement and the PNG reflect one stable frame.
       BufferedImage snapshot = new BufferedImage(got.getWidth(), got.getHeight(),
           BufferedImage.TYPE_INT_RGB);
       Graphics2D g = snapshot.createGraphics();
@@ -444,7 +463,7 @@ public final class ScaleVerify {
           luma.steps(), luma.maxPlateau(),
           hue.steps(), hue.maxPlateau());
 
-      File out = new File(evidenceDir, "scale-selftest-" + label + ".png");
+      File out = new File(options.evidenceDir, "scale-selftest-" + label + ".png");
       ImageIO.write(snapshot, "png", out);
       log.info("[{}] wrote captured frame to {}", label, out.getAbsolutePath());
 
@@ -471,11 +490,10 @@ public final class ScaleVerify {
    * deeper in mpv's pipeline.
    *
    * @param player the software-rendering player
-   * @param label a short label for log lines
    * @return the first non-black software frame, or null within the capture timeout
    * @throws InterruptedException if the wait is interrupted
    */
-  private static BufferedImage awaitSoftwareFrame(MpvPlayer player, String label)
+  private static BufferedImage awaitSoftwareFrame(MpvPlayer player)
       throws InterruptedException {
     long deadline = System.currentTimeMillis() + CAPTURE_TIMEOUT_S * 1000L;
     while (System.currentTimeMillis() < deadline) {
@@ -510,15 +528,12 @@ public final class ScaleVerify {
         captured.set(img);
         latched.countDown();
       });
-      if (!latched.await(1, TimeUnit.SECONDS)) {
+      BufferedImage frame = latched.await(1, TimeUnit.SECONDS) ? captured.get() : null;
+      if (frame == null) {
         continue;
       }
-      BufferedImage img = captured.get();
-      if (img == null) {
-        continue;
-      }
-      if (averageLuma(img) > 2) {
-        return img;
+      if (averageLuma(frame) > 2) {
+        return frame;
       }
       log.debug("[{}] discarded an initial black capture", label);
     }

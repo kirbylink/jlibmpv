@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -349,6 +350,67 @@ class MpvRenderPanelListenerTest {
     }
 
     @Test
+    void shouldSkipRender_whenScalingNeededButRenderContextIsNotReady() {
+      // A video that differs from the window requires the native-FBO scale
+      // path; if the mpv render context is not ready, the frame must be
+      // skipped without any GL clear or blit.
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.isRenderCtxReady()).thenReturn(false);
+      stubGenFramebuffers(7);
+      stubGenTextures(9);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3, never()).glClear(GL.GL_COLOR_BUFFER_BIT);
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), eq(GL.GL_LINEAR));
+    }
+
+    @Test
+    void shouldSkipRender_whenVideoFboAllocationFails() {
+      // The window FBO allocates fine, but the native video-sized FBO comes
+      // back incomplete: the scale path cannot proceed, so the frame is
+      // skipped (mpv is never asked to render) and no linear blit happens.
+      when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.getDisplaySize()).thenReturn(new MpvPlayer.VideoSize(720, 540));
+      when(player.isRenderCtxReady()).thenReturn(true);
+      when(drawable.getGL()).thenReturn(gl3);
+      when(drawable.getSurfaceWidth()).thenReturn(SURF_W);
+      when(drawable.getSurfaceHeight()).thenReturn(SURF_H);
+      // First allocation (the window-sized offscreen FBO) succeeds, the second
+      // (the native video FBO) fails: stubs are consumed in call order.
+      doAnswer(inv -> {
+        ((IntBuffer) inv.getArgument(1)).put(7);
+        return null;
+      }).doAnswer(inv -> {
+        ((IntBuffer) inv.getArgument(1)).put(41);
+        return null;
+      }).when(gl3).glGenFramebuffers(anyInt(), any());
+      doAnswer(inv -> {
+        ((IntBuffer) inv.getArgument(1)).put(9);
+        return null;
+      }).doAnswer(inv -> {
+        ((IntBuffer) inv.getArgument(1)).put(42);
+        return null;
+      }).when(gl3).glGenTextures(anyInt(), any());
+      doReturn(FB_COMPLETE).doReturn(FB_INCOMPLETE)
+          .when(gl3).glCheckFramebufferStatus(anyInt());
+
+      panel.glDisplay(drawable);
+
+      verify(player, never()).onGlDisplay(anyInt(), anyInt(), anyInt());
+      verify(gl3).glDeleteTextures(1, new int[] {42}, 0);
+      verify(gl3).glDeleteFramebuffers(1, new int[] {41}, 0);
+      verify(gl3, never()).glBlitFramebuffer(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+          anyInt(), anyInt(), anyInt(), anyInt(), eq(GL.GL_LINEAR));
+    }
+
+    @Test
     void shouldDrainBenignGlError_whenBlitLeavesOnePending() {
       stubGenFramebuffers(7);
       stubGenTextures(9);
@@ -578,6 +640,60 @@ class MpvRenderPanelListenerTest {
 
       verify(gl3).glDeleteTextures(1, new int[] {9}, 0);
       verify(gl3).glDeleteFramebuffers(1, new int[] {7}, 0);
+      verify(gl3, times(2)).glGenFramebuffers(eq(1), any());
+    }
+  }
+
+  @Nested
+  class EnsureVideoFbo {
+
+    @Test
+    void shouldCreateFramebuffer_whenFirstAllocationIsRequested() {
+      stubGenFramebuffers(31);
+      stubGenTextures(32);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+
+      panel.ensureVideoFbo(gl3, 720, 540);
+
+      verify(gl3).glBindFramebuffer(GL.GL_FRAMEBUFFER, 31);
+      verify(gl3).glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0,
+          GL.GL_TEXTURE_2D, 32, 0);
+    }
+
+    @Test
+    void shouldNotCreateFramebuffer_whenDimensionsAreInvalid() {
+      panel.ensureVideoFbo(gl3, 0, 540);
+
+      verify(gl3, never()).glGenFramebuffers(anyInt(), any());
+    }
+
+    @Test
+    void shouldFlagAllocationFailure_whenFramebufferIsIncomplete() {
+      stubGenFramebuffers(41);
+      stubGenTextures(42);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_INCOMPLETE);
+
+      panel.ensureVideoFbo(gl3, 720, 540);
+
+      verify(gl3).glDeleteTextures(1, new int[] {42}, 0);
+      verify(gl3).glDeleteFramebuffers(1, new int[] {41}, 0);
+    }
+
+    @Test
+    void shouldReleasePreviousFramebuffer_whenDimensionsChange() {
+      stubGenFramebuffers(31);
+      stubGenTextures(32);
+      when(gl3.glCheckFramebufferStatus(anyInt())).thenReturn(FB_COMPLETE);
+
+      panel.ensureVideoFbo(gl3, 720, 540);
+      panel.ensureVideoFbo(gl3, 720, 540);
+
+      verify(gl3, times(1)).glGenFramebuffers(eq(1), any());
+
+      panel.ensureVideoFbo(gl3, 1280, 720);
+
+      verify(gl3).glDeleteTextures(1, new int[] {32}, 0);
+      verify(gl3).glDeleteFramebuffers(1, new int[] {31}, 0);
       verify(gl3, times(2)).glGenFramebuffers(eq(1), any());
     }
   }
