@@ -177,40 +177,40 @@ public final class ScaleVerify {
       }
       return options;
     }
-  }
 
-  /**
-   * The value following an option flag, exiting with the usage on a missing one.
-   *
-   * @param it the argument iterator positioned just after the flag
-   * @return the flag's value
-   */
-  private static String requireValue(Iterator<String> it) {
-    if (!it.hasNext()) {
-      usage();
+    /**
+     * The value following an option flag, exiting with the usage on a missing one.
+     *
+     * @param it the argument iterator positioned just after the flag
+     * @return the flag's value
+     */
+    private static String requireValue(Iterator<String> it) {
+      if (!it.hasNext()) {
+        usage();
+      }
+      return it.next();
     }
-    return it.next();
-  }
 
-  /**
-   * Parses a {@code WxH} frame size argument, exiting with the usage on a
-   * malformed value.
-   *
-   * @param size the {@code WxH} argument value
-   * @return the parsed size
-   */
-  private static int[] parseSize(String size) {
-    int x = size.indexOf('x');
-    if (x <= 0 || x == size.length() - 1) {
-      usage();
+    /**
+     * Parses a {@code WxH} frame size argument, exiting with the usage on a
+     * malformed value.
+     *
+     * @param size the {@code WxH} argument value
+     * @return the parsed size
+     */
+    private static int[] parseSize(String size) {
+      int x = size.indexOf('x');
+      if (x <= 0 || x == size.length() - 1) {
+        usage();
+      }
+      try {
+        return new int[] {Integer.parseInt(size.substring(0, x)),
+            Integer.parseInt(size.substring(x + 1))};
+      } catch (NumberFormatException e) {
+        usage();
+      }
+      return new int[0];
     }
-    try {
-      return new int[] {Integer.parseInt(size.substring(0, x)),
-          Integer.parseInt(size.substring(x + 1))};
-    } catch (NumberFormatException e) {
-      usage();
-    }
-    return null;
   }
 
   /**
@@ -342,12 +342,11 @@ public final class ScaleVerify {
    */
   private static int run(File ramp, Options options)
       throws IOException, InterruptedException {
-    log.info(
-        "Render API: {} | dither={} | scale={} | cscale={}",
-        options.software ? "SOFTWARE" : "OPENGL",
-        optionLabel(options.dither),
-        optionLabel(options.scale),
-        optionLabel(options.cscale));
+    String api = options.software ? "SOFTWARE" : "OPENGL";
+    String dither = optionLabel(options.dither);
+    String scale = optionLabel(options.scale);
+    String cscale = optionLabel(options.cscale);
+    log.info("Render API: {} | dither={} | scale={} | cscale={}", api, dither, scale, cscale);
 
     int worst = 0;
     for (int[] size : options.sizes) {
