@@ -733,7 +733,96 @@ class MpvPlayerTest {
     assertThat(duration).isEqualTo(120.0);
   }
 
-@Test
+  @Test
+  void shouldReadVideoSize_whenWidthAndHeightAreReported() {
+    stubCreate();
+    stubWaitEvent();
+    // width/height are INT64 properties, so they are answered separately from
+    // the double-valued propertyValues stub used by time/duration tests.
+    when(mpv.mpv_get_property(any(), any(), anyInt(), any())).thenAnswer(invocation -> {
+      String name = invocation.getArgument(1);
+      if ("width".equals(name)) {
+        ((Memory) invocation.getArgument(3)).setLong(0, 1280);
+        return 0;
+      }
+      if ("height".equals(name)) {
+        ((Memory) invocation.getArgument(3)).setLong(0, 720);
+        return 0;
+      }
+      return -1;
+    });
+    player.initialize();
+
+    assertThat(player.getVideoSize()).isEqualTo(new MpvPlayer.VideoSize(1280, 720));
+  }
+
+  @Test
+  void shouldReturnEmptyVideoSize_whenNoVideoIsAvailable() {
+    stubCreate();
+    stubWaitEvent();
+    // No video track: the width/height properties report failure, so the size
+    // must come back as the empty (0, 0) size.
+    when(mpv.mpv_get_property(any(), any(), anyInt(), any())).thenReturn(-1);
+    player.initialize();
+
+    assertThat(player.getVideoSize()).isEqualTo(MpvPlayer.VideoSize.empty());
+  }
+
+  @Test
+  void shouldReturnEmptyDisplaySize_whenHandleIsAbsent() {
+    // A never-initialized player has no mpv handle, so the size query must
+    // report the absent (0, 0) size instead of touching the binding.
+    assertThat(player.getDisplaySize()).isEqualTo(MpvPlayer.VideoSize.empty());
+    assertThat(player.getDisplaySize().valid()).isFalse();
+  }
+
+  @Test
+  void shouldClampNonPositivePropertyValues_toZero() {
+    // A size component that is zero or negative is not a decodable frame
+    // dimension, so it is reported as 0 (the absent-value marker).
+    stubCreate();
+    stubWaitEvent();
+    when(mpv.mpv_get_property(any(), any(), anyInt(), any())).thenAnswer(invocation -> {
+      String name = invocation.getArgument(1);
+      ((Memory) invocation.getArgument(3)).setLong(0, "dwidth".equals(name) ? 0 : -5);
+      return 0;
+    });
+    player.initialize();
+
+    assertThat(player.getDisplaySize()).isEqualTo(MpvPlayer.VideoSize.empty());
+    assertThat(player.getDisplaySize().width()).isZero();
+    assertThat(player.getDisplaySize().height()).isZero();
+  }
+
+  @Test
+  void shouldReadDisplaySize_whenWidthAndHeightAreReported() {
+    stubCreate();
+    stubWaitEvent();
+    when(mpv.mpv_get_property(any(), any(), anyInt(), any())).thenAnswer(invocation -> {
+      String name = invocation.getArgument(1);
+      if ("dwidth".equals(name)) {
+        ((Memory) invocation.getArgument(3)).setLong(0, 1024);
+        return 0;
+      }
+      if ("dheight".equals(name)) {
+        ((Memory) invocation.getArgument(3)).setLong(0, 576);
+        return 0;
+      }
+      return -1;
+    });
+    player.initialize();
+
+    assertThat(player.getDisplaySize()).isEqualTo(new MpvPlayer.VideoSize(1024, 576));
+  }
+
+  @Test
+  void shouldReportValidity_ofVideoSize() {
+    assertThat(MpvPlayer.VideoSize.empty().valid()).isFalse();
+    assertThat(new MpvPlayer.VideoSize(720, 576).valid()).isTrue();
+    assertThat(new MpvPlayer.VideoSize(720, 0).valid()).isFalse();
+  }
+
+  @Test
   void shouldSeekKeyframeForward_whenSecondsGiven() {
     stubCreate();
     stubWaitEvent();

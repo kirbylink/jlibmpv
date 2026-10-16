@@ -23,7 +23,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Self-test of the jlibmpv OpenGL render pipeline.
+ * Self-test (diagnostic) of the jlibmpv OpenGL render pipeline. This is not a
+ * reference example like {@link QuickStart} or {@link InteractivePlayer} but a
+ * one-shot health check: run it to answer "does the GL pipeline render
+ * correctly on this machine".
  *
  * <p>Renders a ramp of eight vertical full-height luma bands through the normal
  * OpenGL path, captures one frame <em>in-process</em> from the panel's offscreen
