@@ -85,11 +85,7 @@ allowed to redistribute. jlibmpv itself never bundles a `libmpv` (see the note a
 
 ## Publishing
 
-Release artifacts are published to GitHub Packages. The repository credentials live in
-`~/.m2/settings.xml` under the server id `github` and the repository is declared in the
-`github` Maven profile (activated with `-Pgithub`), deliberately keeping the `pom.xml`
-free of any publish target:
-
-```sh
-mvn -Pgithub deploy
-```
+Publishing is not set up yet. The first release will add a deploy target (Maven Central as
+the long-term goal, GitHub Packages as the interim) via a Maven profile and
+`~/.m2/settings.xml` credentials, deliberately keeping the `pom.xml` free of any publish
+target. Until then there is nothing to `deploy`.

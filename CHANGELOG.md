@@ -38,3 +38,15 @@ The format is based on [Semantic Versioning](https://semver.org/).
   library never terminates the JVM by itself — the host application decides what to do
   (show a message and stay up, fall back to software rendering, or, for a standalone
   process, exit). The examples install a "log and exit" handler.
+
+### Changed
+
+- `MpvRenderPanel` now takes over video scaling, preserving the video's aspect
+  ratio: when the window size differs from the frame size, the frame is scaled
+  and centered (letterboxed/pillarboxed) into the window instead of being
+  stretched or cropped. It renders into a window-sized offscreen framebuffer and
+  blits the fit region, so the aspect-corrected display size
+  (`MpvPlayer.getDisplaySize()`) drives the fit, reproducing mpv's own
+  letterbox/pillarbox decision. New `MpvPlayer` API: `getVideoSize()` (native
+  frame size), `getDisplaySize()` (aspect-corrected display size) and the
+  `MpvPlayer.VideoSize` record.
