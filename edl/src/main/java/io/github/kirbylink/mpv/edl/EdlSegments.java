@@ -45,7 +45,8 @@ public record EdlSegments(List<Segment> segments) {
    * Reads and parses an MPV EDL file.
    *
    * @param edlFile the EDL file to read
-   * @return the parsed segments
+   * @return the parsed segments; invalid or blank lines are dropped (see
+   *     {@link #fromLines(List)}), so the result may be empty
    * @throws IOException if the file cannot be read
    */
   public static EdlSegments parse(Path edlFile) throws IOException {

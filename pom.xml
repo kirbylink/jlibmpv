@@ -420,23 +420,4 @@
       </plugin>
     </plugins>
   </build>
-
-  <profiles>
-    <!-- GitHub Packages deploy target. Activated with -Pgithub; the repository
-         credentials live in settings.xml (id: github). No distributionManagement
-         is declared in the pom on purpose, so a plain build never references a
-         publish target. -->
-    <profile>
-      <id>github</id>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-deploy-plugin</artifactId>
-            <version>3.2.0</version>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
-  </profiles>
 </project>

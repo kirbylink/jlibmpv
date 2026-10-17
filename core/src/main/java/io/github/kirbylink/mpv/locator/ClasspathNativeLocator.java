@@ -122,6 +122,17 @@ public final class ClasspathNativeLocator implements MpvLibraryLocator {
   private final List<String> resourceDirs;
   private final String fileName;
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>On a match, the bundled library is extracted to a per-user temp file and
+   * that file path is returned; the extraction happens once per resource per JVM.
+   * The reported path is therefore a real file system location, not a classpath
+   * name.</p>
+   *
+   * @throws UncheckedIOException if the matched resource cannot be read or the
+   *     temp file cannot be written
+   */
   @Override
   public Optional<String> locate() {
     for (String dir : resourceDirs) {

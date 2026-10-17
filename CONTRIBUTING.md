@@ -40,5 +40,5 @@ xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
 ## CI
 
 The repository is developed on Gitea and mirrored to GitHub. Drone runs on Gitea
-(`.drone.yml`); GitHub runs the workflows in `.github/workflows/`. The `.drone.yml` file is
-intentionally present on both hosts — it is inert on GitHub.
+(`.drone.yml`); GitHub runs the workflows in `.github/workflows/`. The Gitea-specific
+`.drone.yml` is not part of the GitHub mirror.

@@ -182,8 +182,8 @@ See [BUILD.md](BUILD.md) for more.
 ## CI
 
 This repository is developed on Gitea (CI: Drone, `.drone.yml`) and mirrored to GitHub.
-The `.drone.yml` file is inert on GitHub — GitHub CI is driven by the workflows in
-`.github/workflows/`.
+GitHub CI is driven by the workflows in `.github/workflows/`; the Gitea-specific `.drone.yml`
+is not part of the GitHub mirror.
 
 ## License
 

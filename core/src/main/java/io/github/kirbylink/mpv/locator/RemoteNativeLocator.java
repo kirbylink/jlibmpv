@@ -57,12 +57,6 @@ import java.util.concurrent.ConcurrentMap;
  * empty result and must obtain {@code libmpv} through another locator in the
  * chain; macOS ships a universal binary and therefore works on both Intel and
  * Apple Silicon.</p>
- *
- * <p>All file-system and network access goes through the {@link CacheStore}
- * and {@link Fetcher} seams; the production implementations
- * ({@link FilesCacheStore}, {@link HttpFetcher}) are thin and deliberately
- * untested here — the HTTP download is treated as a given, exactly like a
- * system library resolved from the platform path.</p>
  */
 public final class RemoteNativeLocator implements MpvLibraryLocator {
 
