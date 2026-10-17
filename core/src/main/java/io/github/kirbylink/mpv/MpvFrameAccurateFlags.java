@@ -5,9 +5,9 @@ import java.util.List;
 /**
  * Provides the MPV command-line options that make seeking frame-accurate.
  *
- * <p>These options mirror the settings that users previously had to apply
- * manually in {@code mpv.conf}. They are shared by every MPV launch so that
- * both behave identically with respect to seek accuracy:</p>
+* <p>These options mirror the settings that users previously had to apply
+   * manually in {@code mpv.conf}. They are shared by every MPV launch so that
+   * all seeks are performed with identical frame accuracy:</p>
  *
  * <ul>
  *   <li>{@code --hr-seek=yes} – frame-accurate seeking instead of keyframe

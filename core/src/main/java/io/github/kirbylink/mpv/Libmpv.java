@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
  */
 public interface Libmpv extends com.sun.jna.Library {
 
+  /** Logger for this binding's internal diagnostics (not part of the user-facing API). */
   Logger LOG = LoggerFactory.getLogger(Libmpv.class);
 
   // The client API version this binding's struct layouts are built against

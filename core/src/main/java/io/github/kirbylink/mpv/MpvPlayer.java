@@ -252,6 +252,9 @@ public class MpvPlayer implements AutoCloseable {
    * Creates a player backed by the given libmpv binding, resolving OpenGL
    * entry points on the current platform.
    *
+   * <p>The player is not initialized yet: call {@link #initialize()} before
+   * loading a file or rendering, as with the {@link #create()} variants.</p>
+   *
    * @param mpv the loaded libmpv binding
    */
   public MpvPlayer(Libmpv mpv) {
@@ -261,6 +264,9 @@ public class MpvPlayer implements AutoCloseable {
   /**
    * Creates a player backed by the given libmpv binding, configured with the
    * given config (e.g. the software render API).
+   *
+   * <p>The player is not initialized yet: call {@link #initialize()} before
+   * loading a file or rendering.</p>
    *
    * @param mpv the loaded libmpv binding
    * @param config the player configuration
@@ -341,6 +347,8 @@ public class MpvPlayer implements AutoCloseable {
    * lookup.
    *
    * @return a ready-to-initialize player
+   * @throws IllegalArgumentException if no locator in the chain resolves a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create() {
     return create(defaultLocatorChain(null));
@@ -352,6 +360,8 @@ public class MpvPlayer implements AutoCloseable {
    *
    * @param config the player configuration
    * @return a ready-to-initialize player
+   * @throws IllegalArgumentException if no locator in the chain resolves a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(MpvConfig config) {
     return create(defaultLocatorChain(null), config);
@@ -366,6 +376,8 @@ public class MpvPlayer implements AutoCloseable {
    *
    * @param path absolute path to the libmpv shared library, or null/empty to skip it
    * @return a ready-to-initialize player
+   * @throws IllegalArgumentException if no locator in the chain resolves a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(String path) {
     return create(defaultLocatorChain(path));
@@ -378,6 +390,8 @@ public class MpvPlayer implements AutoCloseable {
    * @param path absolute path to the libmpv shared library, or null/empty to skip it
    * @param config the player configuration
    * @return a ready-to-initialize player
+   * @throws IllegalArgumentException if no locator in the chain resolves a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(String path, MpvConfig config) {
     return create(defaultLocatorChain(path), config);
@@ -390,6 +404,7 @@ public class MpvPlayer implements AutoCloseable {
    * @param locators the ordered locator chain; must not be empty
    * @return a ready-to-initialize player
    * @throws IllegalArgumentException if no locator reports a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(List<MpvLibraryLocator> locators) {
     String key = resolveLoadKey(locators);
@@ -404,6 +419,7 @@ public class MpvPlayer implements AutoCloseable {
    * @param config the player configuration
    * @return a ready-to-initialize player
    * @throws IllegalArgumentException if no locator reports a load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(List<MpvLibraryLocator> locators, MpvConfig config) {
     String key = resolveLoadKey(locators);
@@ -416,6 +432,7 @@ public class MpvPlayer implements AutoCloseable {
    * @param locator the locator to consult
    * @return a ready-to-initialize player
    * @throws IllegalArgumentException if the locator reports no load key
+   * @throws IllegalStateException if the resolved location is missing or the library cannot be loaded
    */
   public static MpvPlayer create(MpvLibraryLocator locator) {
     return create(List.of(locator));
@@ -794,26 +811,73 @@ public class MpvPlayer implements AutoCloseable {
   // listeners
   // ------------------------------------------------------------------
 
+  /**
+   * Registers a listener that is notified on every playback-time update.
+   *
+   * <p>Thread-safe: may be called from any thread, before or after
+   * {@link #initialize()}. Callbacks are always delivered on the event
+   * dispatch thread.</p>
+   *
+   * @param listener the listener to register
+   */
   public void addTimeListener(TimeListener listener) {
     timeListeners.add(listener);
   }
 
+  /**
+   * Removes a previously registered time listener. A no-op if the listener is
+   * not registered. Thread-safe.
+   *
+   * @param listener the listener to remove
+   */
   public void removeTimeListener(TimeListener listener) {
     timeListeners.remove(listener);
   }
 
+  /**
+   * Registers a listener that is notified when the media duration becomes known
+   * or changes.
+   *
+   * <p>Thread-safe: may be called from any thread, before or after
+   * {@link #initialize()}. Callbacks are always delivered on the event
+   * dispatch thread.</p>
+   *
+   * @param listener the listener to register
+   */
   public void addDurationListener(DurationListener listener) {
     durationListeners.add(listener);
   }
 
+  /**
+   * Removes a previously registered duration listener. A no-op if the listener
+   * is not registered. Thread-safe.
+   *
+   * @param listener the listener to remove
+   */
   public void removeDurationListener(DurationListener listener) {
     durationListeners.remove(listener);
   }
 
+  /**
+   * Registers a listener that is notified when the reported video framerate
+   * changes.
+   *
+   * <p>Thread-safe: may be called from any thread, before or after
+   * {@link #initialize()}. Callbacks are always delivered on the event
+   * dispatch thread.</p>
+   *
+   * @param listener the listener to register
+   */
   public void addFramerateListener(FramerateListener listener) {
     framerateListeners.add(listener);
   }
 
+  /**
+   * Removes a previously registered framerate listener. A no-op if the listener
+   * is not registered. Thread-safe.
+   *
+   * @param listener the listener to remove
+   */
   public void removeFramerateListener(FramerateListener listener) {
     framerateListeners.remove(listener);
   }
@@ -953,26 +1017,71 @@ public class MpvPlayer implements AutoCloseable {
   // transport (thread-safe; may be called from the EDT)
   // ------------------------------------------------------------------
 
+  /**
+   * Starts or resumes playback.
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void play() {
     command("set_property", PROP_PAUSE, "no");
   }
 
+  /**
+   * Pauses playback.
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void pause() {
     command("set_property", PROP_PAUSE, "yes");
   }
 
+  /**
+   * Toggles between playing and paused.
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void togglePlay() {
     command("cycle", PROP_PAUSE);
   }
 
+  /**
+   * Seeks to an absolute position.
+   *
+   * <p>{@code seconds} is the target position from the start of the media in
+   * seconds (frame-exact), not a delta. Fire-and-forget and thread-safe.
+   * Silently ignored if no file is loaded or the player has been closed.</p>
+   *
+   * @param seconds the absolute target position in seconds
+   */
   public void seek(double seconds) {
     command("seek", formatNumber(seconds), "absolute", SEEK_EXACT);
   }
 
+  /**
+   * Seeks by a relative amount from the current position.
+   *
+   * <p>{@code seconds} is a delta that may be negative (backward). The seek is
+   * frame-exact. Fire-and-forget and thread-safe. Silently ignored if no file is
+   * loaded or the player has been closed.</p>
+   *
+   * @param seconds the relative offset in seconds (negative to seek backward)
+   */
   public void seekRelative(double seconds) {
     command("seek", formatNumber(seconds), SEEK_RELATIVE, SEEK_EXACT);
   }
 
+  /**
+   * The current playback position.
+   *
+   * <p>Thread-safe: reads the property under the player monitor, so this may be
+   * called from any thread, including the GL render thread.</p>
+   *
+   * @return the position in seconds, or {@code -1.0} until a position is known
+   *     (i.e. before a file is loaded or until the first update arrives)
+   */
   public double getCurrentTime() {
     if (cachedTime >= 0) {
       return cachedTime;
@@ -989,6 +1098,15 @@ public class MpvPlayer implements AutoCloseable {
     return cachedTime;
   }
 
+  /**
+   * The duration of the loaded media.
+   *
+   * <p>Thread-safe: reads the property under the player monitor, so this may be
+   * called from any thread, including the GL render thread.</p>
+   *
+   * @return the duration in seconds, or {@code -1.0} until the duration is known
+   *     (e.g. before a file is loaded or until mpv reports it)
+   */
   public double getDuration() {
     if (cachedDuration >= 0) {
       return cachedDuration;
@@ -1110,10 +1228,22 @@ public class MpvPlayer implements AutoCloseable {
     }
   }
 
+  /**
+   * Steps forward by one frame (most useful while paused).
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void frameStep() {
     command("frame_step");
   }
 
+  /**
+   * Steps backward by one frame (most useful while paused).
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void frameBackStep() {
     command("frame_back_step");
   }
@@ -1145,18 +1275,53 @@ public class MpvPlayer implements AutoCloseable {
     return frames / framerate;
   }
 
+  /**
+   * Seeks forward to the next keyframe (a small relative seek in keyframe mode).
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void seekKeyframeForward() {
     command("seek", formatNumber(0.1), SEEK_RELATIVE, "keyframes");
   }
 
+  /**
+   * Seeks backward to the previous keyframe (a small relative seek in keyframe
+   * mode).
+   *
+   * <p>Fire-and-forget and thread-safe. Silently ignored if no file is loaded or
+   * the player has been closed.</p>
+   */
   public void seekKeyframeBackward() {
     command("seek", formatNumber(-0.1), SEEK_RELATIVE, "keyframes");
   }
 
+  /**
+   * Seeks forward by the given amount.
+   *
+   * <p>Despite the {@code seekKeyframe...} name, this is a plain frame-exact
+   * forward seek by {@code seconds} — it does not snap to a keyframe. Use
+   * {@link #seekKeyframeForward()} to keyframe-step. Fire-and-forget and
+   * thread-safe. Silently ignored if no file is loaded or the player has been
+   * closed.</p>
+   *
+   * @param seconds the amount to seek forward, in seconds
+   */
   public void seekKeyframeForward(double seconds) {
     seek(getCurrentTime() + seconds);
   }
 
+  /**
+   * Seeks backward by the given amount.
+   *
+   * <p>Despite the {@code seekKeyframe...} name, this is a plain frame-exact
+   * backward seek by {@code seconds} — it does not snap to a keyframe. Use
+   * {@link #seekKeyframeBackward()} to keyframe-step. Fire-and-forget and
+   * thread-safe. Silently ignored if no file is loaded or the player has been
+   * closed.</p>
+   *
+   * @param seconds the amount to seek backward, in seconds
+   */
   public void seekKeyframeBackward(double seconds) {
     command("seek", formatNumber(getCurrentTime() - seconds), "absolute-backward", SEEK_EXACT);
   }

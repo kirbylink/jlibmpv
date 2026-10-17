@@ -49,9 +49,16 @@ import lombok.extern.slf4j.Slf4j;
  * needs no such flag.</p>
  *
  * <p>Typical usage: call {@link MpvPlayer#initialize()} and
- * {@link MpvPlayer#loadFile(String)} on the EDT (or a worker thread), then add
- * this panel to a visible container. The GL {@code init()} callback fires as
- * soon as the canvas is realized, and the deferred loadfile is issued there.</p>
+ * {@link MpvPlayer#loadFile(String)} (on the EDT or a worker thread), add this
+ * panel to a visible container, and call {@link #start()} on the EDT. The canvas
+ * is only created by {@link #start()}, so a panel that is added to a container
+ * but never started shows nothing. The GL {@code init()} callback fires as soon
+ * as the canvas is realized, and the deferred loadfile is issued there. When the
+ * panel is removed from its container, {@link #stop()} is invoked automatically.</p>
+ *
+ * <p>A panel whose startup has failed is not reusable: the failure flag is never
+ * reset, so calling {@link #stop()} and {@link #start()} again on the same
+ * instance does not recover it. Create a new panel to retry.</p>
  */
 @Slf4j
 public class MpvRenderPanel extends JPanel {
@@ -107,7 +114,8 @@ public class MpvRenderPanel extends JPanel {
 
   /**
    * Creates a render panel for the given player. The panel is a container
-   * (BorderLayout) that will hold the GL canvas.
+   * (BorderLayout) that will hold the GL canvas, which is created lazily by
+   * {@link #start()} — nothing renders until the panel is started and realized.
    *
    * @param player the in-process mpv player whose render context this panel will host
    */
@@ -117,10 +125,12 @@ public class MpvRenderPanel extends JPanel {
   }
 
   /**
-   * Creates the GL canvas and starts the redraw timer. Called lazily from the
-   * EDT; creating the canvas before the player is initialized is fine — the
-   * mpv render context is created in the GL {@code init()} callback, which
-   * happens after the canvas is realized.
+   * Creates the GL canvas and starts the redraw timer. Idempotent: a second
+   * call while the canvas exists is ignored. Must be called on the EDT; calling
+   * it before the player is initialized is fine — the mpv render context is
+   * created in the GL {@code init()} callback, which happens after the canvas
+   * is realized. A panel whose startup has already failed renders nothing even
+   * if started again; create a new panel to retry.
    */
   public void start() {
     if (canvas != null) {
@@ -731,6 +741,11 @@ public class MpvRenderPanel extends JPanel {
    * Stops the redraw timer and removes the canvas. The GL {@code dispose()}
    * callback releases the mpv render context on the owning GL thread.
    * Idempotent.
+   *
+   * <p>Call this before {@link MpvPlayer#close()} so the render context is
+   * released while the mpv handle is still alive. It is also invoked
+   * automatically when the panel is removed from a container (see
+   * {@link #removeNotify()}).</p>
    */
   public void stop() {
     if (redrawTimer != null) {

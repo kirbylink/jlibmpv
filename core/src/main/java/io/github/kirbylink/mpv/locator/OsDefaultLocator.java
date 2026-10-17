@@ -18,6 +18,13 @@ public final class OsDefaultLocator implements MpvLibraryLocator {
   /** The plain JNA library name used for the platform default lookup. */
   public static final String LIBRARY_NAME = "mpv";
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Always reports {@link #LIBRARY_NAME} and therefore never returns an empty
+   * {@link Optional}. If the platform has no loadable {@code libmpv}, the failure
+   * surfaces later as a library load error rather than as an empty result here.</p>
+   */
   @Override
   public Optional<String> locate() {
     return Optional.of(LIBRARY_NAME);
