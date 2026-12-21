@@ -13,6 +13,14 @@
   <name>jlibmpv-examples</name>
   <description>Runnable quick-start examples for the jlibmpv library.</description>
 
+  <properties>
+    <!-- Fat-jar showcase, not a library: never deployed to GitHub Packages.
+         (The Maven Central publish is excluded separately via
+         excludeArtifacts in the root pom's `release` profile - maven.deploy.skip
+         alone does not stop the injected central-publishing `publish` goal.) -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>io.github.kirbylink</groupId>
