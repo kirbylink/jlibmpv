@@ -39,6 +39,10 @@ xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
 
 ## CI
 
-The repository is developed on Gitea and mirrored to GitHub. Drone runs on Gitea
-(`.drone.yml`); GitHub runs the workflows in `.github/workflows/`. The Gitea-specific
-`.drone.yml` is not part of the GitHub mirror.
+The repository is developed on Gitea (the single source of truth) and mirrored to GitHub
+(`kirbylink/jlibmpv`) **1:1** — same branches, same SHAs, same tags — by the Drone pipeline
+"Sync GitHub Mirror". Drone runs on Gitea (`.drone.yml`); GitHub runs the workflows in
+`.github/workflows/`. The `.drone.yml` / `.drone/` files are mirrored to GitHub as well.
+
+External pull requests (including those from GitHub forks) are fetched into Gitea, verified
+with Gitea CI + Drone and merged in Gitea — they flow back to GitHub via the mirror.

@@ -1,19 +1,34 @@
 # Drone CI for jlibmpv (runs on Gitea; inert on GitHub).
 #
-# This repository is developed on Gitea and mirrored to GitHub. The build/CI
-# steps below are the Gitea-native pipeline. On GitHub the same build is driven
-# by the workflows in .github/workflows/. Secrets referenced here (sonar_host,
-# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint) are configured in the
-# Gitea instance and are never stored in this file.
+# Gitea is the single source of truth: all development, merges, issues and PRs
+# happen here. GitHub (kirbylink/jlibmpv) is a 1:1 mirror - same branch names,
+# same SHAs, same tags - synced by the "Sync GitHub Mirror" pipeline below.
+# External PRs (including those from GitHub forks) are fetched into Gitea,
+# verified with Gitea CI + Drone and merged in Gitea; they flow back to GitHub
+# via the mirror (identical SHAs, so GitHub never shows "unrelated histories").
 #
-# Scope: this is a library, not a runnable application. The Gitea pipeline only
-# carries the two CI pipelines (main-branch push and pull request). The
-# application-style pipelines that exist in the java-otr-verwaltung3p .drone.yml
-# (release / hotfix / merge / dependency-update / Gitea release-asset upload)
-# are intentionally NOT present here: there is no fat jar, no Warp4j build and
-# no gitflow release tooling to drive. Re-introduce them once the library adopts
-# a release workflow (Phase 4) and the matching pom infrastructure (gitflow
-# plugin, scm, distributionManagement).
+# Release automation: the release / hotfix / dependency-update
+# pipelines below drive gitflow (release-start / release-finish, hotfix-start /
+# hotfix-finish), sync the mirror, create the source-only GitHub release (no
+# built assets - artifacts go to Maven targets) and deploy the artifacts
+# (GitHub Packages always; Maven Central additionally when the GPG/Central
+# secrets exist - see .drone/deploy-maven.sh). Mirror pushes are plain and
+# non-force: if GitHub ever diverges, they fail loudly instead of silently
+# rewriting history. NOTE: until the one-time 1:1 migration (force-push of the
+# full Gitea history to GitHub) has run, the mirror pushes fail on the
+# diverged GitHub history - expected, not a pipeline bug.
+#
+# Secrets (configured as Drone secrets, never stored here): sonar_host,
+# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (release
+# API + GitHub Packages deploy), gpg_private_key, gpg_passphrase,
+# central_token_user, central_token_password (Maven Central; the last four are
+# optional - the deploy falls back to GitHub Packages only, unsigned).
+#
+# Build note: settings-docker.xml defines the gitflow branch properties in
+# inactive profiles too - never activate those; the pom is the source of truth.
+#
+# Scope: this is a library, not a runnable application - there is no fat-jar
+# build, no Warp4j and no Gitea release-asset upload.
 #
 # GUI integration tests: the Swing module ships no *IT tests yet. The "Run
 # Integration Tests" step already runs under a virtual framebuffer (xvfb-run)
@@ -235,3 +250,863 @@ trigger:
   - develop
   event:
   - pull_request
+
+---
+x-name: &name Sync GitHub Mirror
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+clone:
+  disable: true
+
+steps:
+- name: Sync main, develop and tags to GitHub
+  # The maven image is used only for the SSH key baked into /root/.ssh.
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  commands:
+  # Drone would clone shallow; fetch the mirrored refs (and all tags) explicitly.
+  - git init
+  - git remote add origin ${DRONE_REMOTE_URL}
+  - git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop '+refs/tags/*:refs/tags/*'
+  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
+  # Plain, non-force push: fails loudly if GitHub diverges (safety net).
+  # Plumbing tags (release-start/release-finish/hotfix-*) ride along via --tags.
+  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
+  - git push github --tags
+
+- name: Send Notification
+  <<: *default_notification_option
+  settings:
+    gotifytitle: *name
+    gotifypriority: 3
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: GitHub mirror sync succeeded. Commit link: {{build.commitLink}}
+      {{else}}
+        WARNING! {{repo.name}}: GitHub mirror sync failed (diverged history?). Build link: {{build.link}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+
+trigger:
+  branch:
+  - main
+  - develop
+  event:
+  - push
+
+---
+x-name: &name Create Release
+
+x-default-build-option: &default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  volumes:
+  - name: m2
+    path: /root/.m2
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+steps:
+# Push the tag `release-start` (from develop) to create the release branch.
+- name: Start Release
+  <<: *default_build_option
+  commands:
+  - mvn gitflow:release-start -DpushRemote=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-start
+
+# Push the tag `release-finish` (from the release branch) to finalize.
+- name: Maven Build
+  <<: *default_build_option
+  commands:
+  - mvn compile -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Run Unit Tests
+  <<: *default_build_option
+  commands:
+  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Run Integration Tests
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17-xvfb
+  commands:
+  - xvfb-run mvn verify -Dskip.surefire.tests=true jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Maven Install
+  <<: *default_build_option
+  commands:
+  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Update VERSION.md
+  <<: *default_build_option
+  commands:
+  - mvn help:evaluate -Dexpression=project.version -q -DforceStdout > VERSION.md
+  - git fetch --all
+  - BRANCH=$(git branch -r --contains ${DRONE_COMMIT} | grep -Eo 'origin/.+' | sed 's|^origin/||' | head -n 1)
+  - git checkout "$BRANCH"
+  - git add VERSION.md
+  - |
+    if git status --porcelain | grep -q 'VERSION.md'; then
+      git commit -m "docs: Update VERSION.md"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Create git logs and set file permissions
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - git log origin/main...HEAD -v > /drone/src/git-log.txt
+  - chown -R 1000:1000 /drone/src/git-log.txt
+  - chmod -R u+w /drone/src/CHANGELOG.md
+  - chown -R 1000:1000 /drone/src/CHANGELOG.md
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Auto generate CHANGELOG.md entries with git logs
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/keep-a-changelog-updater:latest
+  command:
+  - -s
+  - auto-generate
+  - -i
+  - CHANGELOG.md
+  - -g
+  - git-log.txt
+  - -a
+  - -b
+  - main
+  - -r
+  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - -o
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Commit CHANGELOG.md Updates
+  <<: *default_build_option
+  commands:
+  - rm git-log.txt
+  - git add CHANGELOG.md
+  - |
+    if git status --porcelain | grep -q 'CHANGELOG.md'; then
+      git commit -m 'docs: Update CHANGELOG.md'
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Finalize Release
+  <<: *default_build_option
+  commands:
+  - git remote set-url origin ssh://git@git.phoenix.ipv64.de:8022/${DRONE_REPO}.git
+  - mvn gitflow:release-finish -DskipTestProject=true -DversionDigitToIncrement=1 -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Sync GitHub Mirror
+  <<: *default_build_option
+  commands:
+  - git fetch --tags
+  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
+  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
+  - git push github --tags
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Create GitHub Release
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITHUB_API_URL="https://api.github.com/repos/kirbylink/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating GitHub release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/vnd.github+json" \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -d "$JSON_DATA" \
+        "$GITHUB_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Deploy Maven Artifacts
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+    GPG_PRIVATE_KEY:
+      from_secret: gpg_private_key
+    GPG_PASSPHRASE:
+      from_secret: gpg_passphrase
+    CENTRAL_TOKEN_USER:
+      from_secret: central_token_user
+    CENTRAL_TOKEN_PASSWORD:
+      from_secret: central_token_password
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    sh .drone/deploy-maven.sh
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
+- name: Send Notification for Release Start
+  <<: *default_notification_option
+  settings:
+    gotifytitle: Release Started
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Release branch created successfully. Tag: {{build.tag}}
+      {{else}}
+        WARNING! {{repo.name}}: Release branch failed to create. Tag: {{build.tag}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+    ref:
+      include:
+      - refs/tags/release-start
+
+- name: Send Notification for Release
+  <<: *default_notification_option
+  settings:
+    gotifytitle: Release Finalized
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Release completed (mirror sync, GitHub release page and deploy). Tag: {{build.tag}}
+      {{else}}
+        WARNING! {{repo.name}}: Release failed. Tag: {{build.tag}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+    ref:
+      include:
+      - refs/tags/release-finish
+
+volumes:
+- name: m2
+  temp: {}
+
+trigger:
+  ref:
+    include:
+    - refs/tags/release-*
+
+---
+x-name: &name Create Hotfix
+
+x-default-build-option: &default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  volumes:
+  - name: m2
+    path: /root/.m2
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+steps:
+# Push the tag `hotfix-start` (from main) to create the hotfix branch.
+- name: Start Hotfix
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - mvn gitflow:hotfix-start -DpushRemote=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-start
+
+# Push the tag `hotfix-finish` (from the hotfix branch) to finalize.
+- name: Checkout Hotfix Branch
+  <<: *default_build_option
+  commands:
+  - git fetch --all
+  - BRANCH=$(git branch -r --contains ${DRONE_COMMIT} | grep -Eo 'origin/.+' | sed 's|^origin/||' | head -n 1)
+  - git checkout "$BRANCH"
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Maven Build
+  <<: *default_build_option
+  commands:
+  - mvn compile -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Run Unit Tests
+  <<: *default_build_option
+  commands:
+  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Run Integration Tests
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17-xvfb
+  commands:
+  - xvfb-run mvn verify -Dskip.surefire.tests=true jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Maven Install
+  <<: *default_build_option
+  commands:
+  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Run SonarQube Analysis
+  <<: *default_build_option
+  environment:
+    SONAR_HOST:
+      from_secret: sonar_host
+    SONAR_TOKEN:
+      from_secret: sonar_token
+  commands:
+  - |
+    BRANCH=$(git rev-parse --abbrev-ref HEAD)
+    mvn properties:read-project-properties sonar:sonar \
+    -Dsonar.host.url=$SONAR_HOST \
+    -Dsonar.login=$SONAR_TOKEN \
+    -Dsonar.branch.name=$BRANCH \
+    -Dsonar.qualitygate.wait=true
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Update VERSION.md
+  <<: *default_build_option
+  commands:
+  - mvn help:evaluate -Dexpression=project.version -q -DforceStdout > VERSION.md
+  - git add VERSION.md
+  - |
+    if git status --porcelain | grep -q 'VERSION.md'; then
+      git commit -m "docs: Update VERSION.md"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Create git logs and set file permissions
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - git log origin/main...HEAD -v > /drone/src/git-log.txt
+  - chown -R 1000:1000 /drone/src/git-log.txt
+  - chmod -R u+w /drone/src/CHANGELOG.md
+  - chown -R 1000:1000 /drone/src/CHANGELOG.md
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Auto generate CHANGELOG.md entries with git logs
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/keep-a-changelog-updater:latest
+  command:
+  - -s
+  - auto-generate
+  - -i
+  - CHANGELOG.md
+  - -g
+  - git-log.txt
+  - -a
+  - -b
+  - main
+  - -r
+  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - -o
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Commit CHANGELOG.md Updates
+  <<: *default_build_option
+  commands:
+  - rm git-log.txt
+  - git add CHANGELOG.md
+  - |
+    if git status --porcelain | grep -q 'CHANGELOG.md'; then
+      git commit -m 'docs: Update CHANGELOG.md'
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Finalize Hotfix
+  <<: *default_build_option
+  commands:
+  - git remote set-url origin ssh://git@git.phoenix.ipv64.de:8022/${DRONE_REPO}.git
+  - BRANCH=$(git rev-parse --abbrev-ref HEAD)
+  - mvn gitflow:hotfix-finish -DskipTestProject=true -DhotfixBranch=$BRANCH -DpushRemote=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Sync GitHub Mirror
+  <<: *default_build_option
+  commands:
+  - git fetch --tags
+  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
+  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
+  - git push github --tags
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Create GitHub Release
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITHUB_API_URL="https://api.github.com/repos/kirbylink/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating GitHub release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/vnd.github+json" \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -d "$JSON_DATA" \
+        "$GITHUB_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Deploy Maven Artifacts
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+    GPG_PRIVATE_KEY:
+      from_secret: gpg_private_key
+    GPG_PASSPHRASE:
+      from_secret: gpg_passphrase
+    CENTRAL_TOKEN_USER:
+      from_secret: central_token_user
+    CENTRAL_TOKEN_PASSWORD:
+      from_secret: central_token_password
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    sh .drone/deploy-maven.sh
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+- name: Send Notification for Hotfix Start
+  <<: *default_notification_option
+  settings:
+    gotifytitle: Hotfix Started
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Hotfix branch created successfully. Tag: {{build.tag}}
+      {{else}}
+        WARNING! {{repo.name}}: Hotfix branch failed to create. Tag: {{build.tag}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+    ref:
+      include:
+      - refs/tags/hotfix-start
+
+- name: Send Notification for Hotfix
+  <<: *default_notification_option
+  settings:
+    gotifytitle: Hotfix Finalized
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Hotfix completed (mirror sync, GitHub release page and deploy). Tag: {{build.tag}}
+      {{else}}
+        WARNING! {{repo.name}}: Hotfix failed. Tag: {{build.tag}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
+volumes:
+- name: m2
+  temp: {}
+
+trigger:
+  ref:
+    include:
+    - refs/tags/hotfix-*
+
+---
+x-name: &name Update Dependencies and Create Hotfix Version
+
+x-default-build-option: &default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17
+  environment:
+    TZ: Europe/Berlin
+  volumes:
+  - name: m2
+    path: /root/.m2
+
+x-default-notification-option: &default_notification_option
+  image: phoenix.ipv64.de/kirbylink/drone-gotify:latest
+  environment:
+    TZ: Europe/Berlin
+  settings:
+    gotifytoken:
+      from_secret: plugin_gotifytoken
+    gotifyendpoint:
+      from_secret: plugin_gotifyendpoint
+
+kind: pipeline
+type: docker
+platform:
+  os: linux
+  arch: arm64
+name: *name
+
+# Monthly maintenance run: bump dependency versions on a hotfix
+# branch, verify, release the patch version and deploy it. The schedule is
+# configured instance-side (Gitea/Drone cron), not in this file.
+steps:
+- name: Start Hotfix Branch
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - mvn gitflow:hotfix-start -DpushRemote=false -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Update Dependencies
+  <<: *default_build_option
+  commands:
+  - |
+    mvn -Dmaven.version.ignore='(?i).*-(alpha|beta|m|rc)(-?\d*)' \
+        -DexcludeProperties=checkstyle.version \
+        -DgenerateBackupPoms=false \
+        versions:update-properties -B -V -s /usr/share/maven/ref/settings-docker.xml
+    if git diff --exit-code pom.xml; then
+      echo 'No dependency changes in pom.xml. Skipping the rest of the pipeline.'
+      exit 78
+    else
+      git add pom.xml
+      git commit -m 'build(deps): Update Maven dependencies'
+    fi
+  # checkstyle.version is excluded on purpose: 12.3.1 is the last checkstyle
+  # that runs on Java 17 (see the root pom). Pre-releases (alpha/beta/m/rc)
+  # are skipped via maven.version.ignore.
+
+- name: Compile Maven Project
+  <<: *default_build_option
+  commands:
+  - mvn compile -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Unit Tests
+  <<: *default_build_option
+  commands:
+  - mvn test jacoco:report -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run Integration Tests
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/maven:3-jdk-17-xvfb
+  commands:
+  - xvfb-run mvn verify -Dskip.surefire.tests=true jacoco:report-integration -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Install Maven Artifacts
+  <<: *default_build_option
+  commands:
+  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+
+- name: Run SonarQube Analysis
+  <<: *default_build_option
+  environment:
+    SONAR_HOST:
+      from_secret: sonar_host
+    SONAR_TOKEN:
+      from_secret: sonar_token
+  commands:
+  - |
+    BRANCH=$(git branch --list 'hotfix/*' | sed 's/^* //;s/ //g')
+    mvn properties:read-project-properties sonar:sonar \
+    -Dsonar.host.url=$SONAR_HOST \
+    -Dsonar.login=$SONAR_TOKEN \
+    -Dsonar.branch.name=$BRANCH \
+    -Dsonar.qualitygate.wait=true
+
+- name: Update VERSION.md
+  <<: *default_build_option
+  commands:
+  - mvn help:evaluate -Dexpression=project.version -q -DforceStdout > VERSION.md
+  - git add VERSION.md
+  - |
+    if git status --porcelain | grep -q 'VERSION.md'; then
+      git commit -m "docs: Update VERSION.md"
+    fi
+
+- name: Create git logs and set file permissions
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - git log origin/main...HEAD -v > /drone/src/git-log.txt
+  - chown -R 1000:1000 /drone/src/git-log.txt
+  - chmod -R u+w /drone/src/CHANGELOG.md
+  - chown -R 1000:1000 /drone/src/CHANGELOG.md
+
+- name: Auto generate CHANGELOG.md entries with git logs
+  <<: *default_build_option
+  image: phoenix.ipv64.de/kirbylink/keep-a-changelog-updater:latest
+  command:
+  - -s
+  - auto-generate
+  - -i
+  - CHANGELOG.md
+  - -g
+  - git-log.txt
+  - -a
+  - -b
+  - main
+  - -r
+  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - -o
+
+- name: Commit CHANGELOG.md Updates
+  <<: *default_build_option
+  commands:
+  - rm git-log.txt
+  - git add CHANGELOG.md
+  - |
+    if git status --porcelain | grep -q 'CHANGELOG.md'; then
+      git commit -m 'docs: Update CHANGELOG.md'
+    fi
+
+- name: Finalize Hotfix
+  <<: *default_build_option
+  commands:
+  - git fetch
+  - BRANCH=$(git branch --list 'hotfix/*' | sed 's/^* //;s/ //g')
+  - git remote set-url origin ssh://git@git.phoenix.ipv64.de:8022/${DRONE_REPO}.git
+  - mvn gitflow:hotfix-finish -DskipTestProject=true -DhotfixBranch=$BRANCH -DpushRemote=true -DskipMergeDevBranch=false -B -V -s /usr/share/maven/ref/settings-docker.xml
+  # The hotfix tag is a version tag (v0.1.1), NOT hotfix-*: the hotfix pipeline
+  # above does not re-trigger, so this pipeline syncs the mirror, creates the
+  # GitHub release and deploys by itself.
+
+- name: Sync GitHub Mirror
+  <<: *default_build_option
+  commands:
+  - git fetch --tags
+  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
+  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
+  - git push github --tags
+
+- name: Create GitHub Release
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITHUB_API_URL="https://api.github.com/repos/kirbylink/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating GitHub release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/vnd.github+json" \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -d "$JSON_DATA" \
+        "$GITHUB_API_URL"
+
+- name: Deploy Maven Artifacts
+  <<: *default_build_option
+  environment:
+    GITHUB_TOKEN:
+      from_secret: github_token
+    GPG_PRIVATE_KEY:
+      from_secret: gpg_private_key
+    GPG_PASSPHRASE:
+      from_secret: gpg_passphrase
+    CENTRAL_TOKEN_USER:
+      from_secret: central_token_user
+    CENTRAL_TOKEN_PASSWORD:
+      from_secret: central_token_password
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    sh .drone/deploy-maven.sh
+
+- name: Send Notification
+  <<: *default_notification_option
+  settings:
+    gotifytitle: *name
+    gotifypriority: 5
+    message: >
+      {{#success build.status}}
+        {{repo.name}}: Dependency update hotfix completed (mirror sync, GitHub release page and deploy).
+      {{else}}
+        WARNING! {{repo.name}}: Dependency update hotfix failed. Build link: {{build.link}}
+      {{/success}}
+  when:
+    status: [ success, failure ]
+
+volumes:
+- name: m2
+  temp: {}
+
+trigger:
+  branch:
+  - main
+  event:
+  - cron
+  - custom
