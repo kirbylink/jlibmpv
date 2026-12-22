@@ -30,10 +30,12 @@
 # Scope: this is a library, not a runnable application - there is no fat-jar
 # build, no Warp4j and no Gitea release-asset upload.
 #
-# GUI integration tests: the Swing module ships no *IT tests yet. The "Run
-# Integration Tests" step already runs under a virtual framebuffer (xvfb-run)
-# with a large enough screen, mirroring the headless setup documented in
-# BUILD.md, so future Swing *IT tests are covered without further changes.
+# GUI integration tests: the Swing module ships display-requiring *IT tests
+# (MpvRenderPanelIT). The "Run Integration Tests" step runs them under a
+# virtual framebuffer (xvfb-run) with a large enough screen, mirroring the
+# headless setup documented in BUILD.md. Every other step that reaches the
+# verify phase must pass -DskipITs=true - a headless failsafe run dies with
+# HeadlessException.
 
 x-name: &name Run SonarQube Analysis for Main Branches
 
@@ -383,7 +385,7 @@ steps:
 - name: Maven Install
   <<: *default_build_option
   commands:
-  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - mvn install -DskipTests=true -DskipITs=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
   when:
     ref:
       include:
@@ -661,7 +663,7 @@ steps:
 - name: Maven Install
   <<: *default_build_option
   commands:
-  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - mvn install -DskipTests=true -DskipITs=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
   when:
     ref:
       include:
@@ -950,7 +952,7 @@ steps:
 - name: Install Maven Artifacts
   <<: *default_build_option
   commands:
-  - mvn install -DskipTests=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
+  - mvn install -DskipTests=true -DskipITs=true -Dskip.surefire.tests=true -Dmaven.javadoc.skip=true -B -V -s /usr/share/maven/ref/settings-docker.xml
 
 - name: Run SonarQube Analysis
   <<: *default_build_option
