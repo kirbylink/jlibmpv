@@ -285,15 +285,14 @@ steps:
   environment:
     TZ: Europe/Berlin
   commands:
-  # Drone would clone shallow; fetch the mirrored refs (and all tags) explicitly.
+  # Clone is disabled here; bootstrap origin and fetch the mirrored refs explicitly.
   - git init
   - git remote add origin ${DRONE_REMOTE_URL}
   - git fetch origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop '+refs/tags/*:refs/tags/*'
-  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
-  # Plain, non-force push: fails loudly if GitHub diverges (safety net).
-  # Plumbing tags (release-start/release-finish/hotfix-*) ride along via --tags.
-  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
-  - git push github --tags
+  # Run the shared sync script (checked out from the fetched main, since the
+  # workspace has no repo contents of its own).
+  - git checkout origin/main -- .drone/sync-github-mirror.sh
+  - sh .drone/sync-github-mirror.sh
 
 - name: Send Notification
   <<: *default_notification_option
@@ -492,10 +491,7 @@ steps:
 - name: Sync GitHub Mirror
   <<: *default_build_option
   commands:
-  - git fetch --tags
-  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
-  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
-  - git push github --tags
+  - sh .drone/sync-github-mirror.sh
   when:
     ref:
       include:
@@ -788,10 +784,7 @@ steps:
 - name: Sync GitHub Mirror
   <<: *default_build_option
   commands:
-  - git fetch --tags
-  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
-  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
-  - git push github --tags
+  - sh .drone/sync-github-mirror.sh
   when:
     ref:
       include:
@@ -1053,10 +1046,7 @@ steps:
 - name: Sync GitHub Mirror
   <<: *default_build_option
   commands:
-  - git fetch --tags
-  - git remote add github git@github.com:kirbylink/${DRONE_REPO_NAME}.git
-  - git push github origin/main:refs/heads/main origin/develop:refs/heads/develop
-  - git push github --tags
+  - sh .drone/sync-github-mirror.sh
 
 - name: Create GitHub Release
   <<: *default_build_option
