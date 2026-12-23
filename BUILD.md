@@ -28,7 +28,7 @@ too small and makes clicks fail with “component out of the boundaries of the s
 
 ## Run the examples
 
-The `examples` module will contain runnable quick-starts. They require a loadable `libmpv`
+The `examples` module ships runnable quick-starts. They require a loadable `libmpv`
 at runtime — point the JVM at it with `-Dmpv.libmpv.path=/path/to/libmpv` (or rely on the
 default platform locations).
 
@@ -85,25 +85,6 @@ allowed to redistribute. jlibmpv itself never bundles a `libmpv` (see the note a
 
 ## Publishing
 
-Releases are automated in Drone CI (`.drone.yml`): the release / hotfix /
-dependency-update pipelines run `mvn deploy` via `.drone/deploy-maven.sh` and publish to:
-
-- **GitHub Packages** (`https://maven.pkg.github.com/kirbylink/jlibmpv`) — the always-configured
-  deploy target, authenticated with the `github_token` PAT. This Drone secret is new and must
-  be created before the pipelines can deploy (it is not provisioned yet).
-- **Maven Central** (Sonatype Central Portal) — only when all four release secrets exist
-  (`gpg_private_key`, `gpg_passphrase`, `central_token_user`, `central_token_password`). The
-  deploy then runs `mvn deploy -Prelease`, which GPG-signs every artifact and publishes to
-  Central. Without them the deploy falls back to GitHub Packages only (unsigned) and logs a
-  warning.
-
-The `release` profile in `pom.xml` gates both the signing and the Central publish; ordinary
-local builds are unaffected:
-
-```sh
-mvn verify     # no signing, no publishing
-```
-
-The `examples` module is never published (it is a fat-jar showcase): `maven.deploy.skip=true`
-in `examples/pom.xml` skips the GitHub Packages deploy, and `excludeArtifacts` in the
-`release` profile skips the Central publish.
+Releases are published to Maven Central (`io.github.kirbylink`) and are cut
+automatically by the project's CI release pipelines; there is no manual deploy
+step for contributors. The `examples` module is a showcase and is not published.

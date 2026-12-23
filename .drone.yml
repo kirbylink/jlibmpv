@@ -456,7 +456,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
   when:
     ref:
@@ -746,7 +746,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
   when:
     ref:
@@ -1014,7 +1014,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
 
 - name: Commit CHANGELOG.md Updates
