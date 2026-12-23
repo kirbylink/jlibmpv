@@ -429,6 +429,23 @@ steps:
       include:
       - refs/tags/release-finish
 
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
 - name: Create git logs and set file permissions
   <<: *default_build_option
   commands:
@@ -757,6 +774,23 @@ steps:
       include:
       - refs/tags/hotfix-finish
 
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
 - name: Create git logs and set file permissions
   <<: *default_build_option
   commands:
@@ -1065,6 +1099,19 @@ steps:
   - |
     if git status --porcelain | grep -q 'VERSION.md'; then
       git commit -m "docs: Update VERSION.md"
+    fi
+
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
     fi
 
 - name: Create git logs and set file permissions
