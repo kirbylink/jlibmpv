@@ -7,7 +7,7 @@
   <artifactId>jlibmpv</artifactId>
   <name>jlibmpv</name>
   <description>Java bindings for the libmpv in-process video player, built on JNA.</description>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <packaging>pom</packaging>
   <url>https://github.com/kirbylink/jlibmpv</url>
 
