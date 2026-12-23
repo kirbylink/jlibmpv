@@ -10,21 +10,20 @@
 # Release automation: the release / hotfix / dependency-update
 # pipelines below drive gitflow (release-start / release-finish, hotfix-start /
 # hotfix-finish), sync the mirror, create the source-only GitHub release (no
-# built assets - artifacts go to Maven targets) and deploy the artifacts
-# (GitHub Packages always; Maven Central additionally when the GPG/Central
-# secrets exist - see .drone/deploy-maven.sh). Mirror pushes are plain and
-# non-force: if GitHub ever diverges, they fail loudly instead of silently
-# rewriting history. NOTE: until the one-time 1:1 migration (force-push of the
-# full Gitea history to GitHub) has run, the mirror pushes fail on the
+# built assets - artifacts go to Maven targets) and deploy the artifacts to
+# Maven Central, signed with GPG (see .drone/deploy-maven.sh). Mirror pushes are
+# plain and non-force: if GitHub ever diverges, they fail loudly instead of
+# silently rewriting history. NOTE: until the one-time 1:1 migration (force-push
+# of the full Gitea history to GitHub) has run, the mirror pushes fail on the
 # diverged GitHub history - expected, not a pipeline bug.
 #
 # Secrets (configured as Drone secrets, never stored here): sonar_host,
-# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (release
-# API + GitHub Packages deploy), gpg_private_key, gpg_passphrase,
-# central_token_user, central_token_password (Maven Central). The release
-# pipeline validates the last four up front ("Validate Release Secrets") and
-# aborts if any is missing/malformed; the other pipelines fall back to GitHub
-# Packages only, unsigned, when they are absent.
+# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (GitHub
+# release page), gpg_private_key, gpg_passphrase, central_token_user,
+# central_token_password (Maven Central). The release pipeline validates the
+# GPG/Central secrets up front ("Validate Release Secrets") and aborts if any is
+# missing/malformed; the deploy script re-checks them for the other pipelines
+# (Maven Central is the only publish target, so there is no fallback).
 #
 # Build note: settings-docker.xml defines the gitflow branch properties in
 # inactive profiles too - never activate those; the pom is the source of truth.
@@ -537,8 +536,6 @@ steps:
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
@@ -830,8 +827,6 @@ steps:
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
@@ -1084,8 +1079,6 @@ steps:
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
