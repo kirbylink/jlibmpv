@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.kirbylink</groupId>
+    <artifactId>jlibmpv</artifactId>
+    <version>0.1.0</version>
+  </parent>
+
+  <artifactId>jlibmpv-examples</artifactId>
+  <name>jlibmpv-examples</name>
+  <description>Runnable quick-start examples for the jlibmpv library.</description>
+
+  <properties>
+    <!-- Fat-jar showcase, not a library: never deployed to GitHub Packages.
+         (The Maven Central publish is excluded separately via
+         excludeArtifacts in the root pom's `release` profile - maven.deploy.skip
+         alone does not stop the injected central-publishing `publish` goal.) -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.github.kirbylink</groupId>
+      <artifactId>jlibmpv-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.kirbylink</groupId>
+      <artifactId>jlibmpv-edl</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.kirbylink</groupId>
+      <artifactId>jlibmpv-swing</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <!-- Backend for the runnable examples: without a provider every
+         log.info/warn/error (e.g. the GL context line) is silently dropped. -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>${slf4j-api.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- Fat jar so the examples run with a single `java -jar`, no Maven
+           classpath and no dependency on the local repository. The sibling
+           jlibmpv modules and all their transitive dependencies (JNA, JOGL +
+           the per-platform natives, slf4j) are bundled in one runnable jar. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <finalName>jlibmpv-examples</finalName>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <transformers>
+                <transformer
+                  implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>io.github.kirbylink.mpv.examples.Examples</mainClass>
+                </transformer>
+                <!-- Merge the JOGL/gluegen and slf4j service files so the
+                     provider lookups still resolve inside the shaded jar. -->
+                <transformer
+                  implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <!-- Drop signing material and duplicate manifests from the
+                         dependency jars; only our own manifest survives. -->
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>module-info.class</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
