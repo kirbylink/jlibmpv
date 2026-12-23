@@ -533,6 +533,44 @@ steps:
       include:
       - refs/tags/release-finish
 
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
@@ -824,6 +862,44 @@ steps:
       include:
       - refs/tags/hotfix-finish
 
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
@@ -1075,6 +1151,40 @@ steps:
         -H "Authorization: Bearer $GITHUB_TOKEN" \
         -d "$JSON_DATA" \
         "$GITHUB_API_URL"
+
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
 
 - name: Deploy Maven Artifacts
   <<: *default_build_option
