@@ -47,7 +47,19 @@ if [ -n "$GPG_PRIVATE_KEY" ] && [ -n "$GPG_PASSPHRASE" ] \
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends gnupg
 
-  printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+  # The passphrase must be a single line; strip trailing newlines that a paste
+  # into the Drone secret textarea may have added.
+  GPG_PASSPHRASE=$(printf '%s' "$GPG_PASSPHRASE")
+
+  printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import || true
+  # Verify the import actually produced a usable secret key before Maven signs;
+  # a truncated paste would otherwise fail obscurely during the signing phase.
+  if ! gpg --batch --with-colons --list-secret-keys 2>/dev/null | grep -q '^sec'; then
+    echo "ERROR: GPG private key import produced no secret key." >&2
+    echo "       Check that the gpg_private_key secret holds the complete" >&2
+    echo "       ASCII-armored key (BEGIN/END PGP PRIVATE KEY BLOCK)." >&2
+    exit 1
+  fi
   # maven-gpg-plugin 3.x picks this up and adds --batch --pinentry-mode
   # loopback --passphrase-fd 0 automatically (see root pom, `release` profile).
   export MAVEN_GPG_PASSPHRASE="$GPG_PASSPHRASE"

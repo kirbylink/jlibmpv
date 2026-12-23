@@ -21,8 +21,10 @@
 # Secrets (configured as Drone secrets, never stored here): sonar_host,
 # sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (release
 # API + GitHub Packages deploy), gpg_private_key, gpg_passphrase,
-# central_token_user, central_token_password (Maven Central; the last four are
-# optional - the deploy falls back to GitHub Packages only, unsigned).
+# central_token_user, central_token_password (Maven Central). The release
+# pipeline validates the last four up front ("Validate Release Secrets") and
+# aborts if any is missing/malformed; the other pipelines fall back to GitHub
+# Packages only, unsigned, when they are absent.
 #
 # Build note: settings-docker.xml defines the gitflow branch properties in
 # inactive profiles too - never activate those; the pom is the source of truth.
@@ -352,6 +354,27 @@ steps:
     ref:
       include:
       - refs/tags/release-start
+
+# Validate the release secrets (GPG key + passphrase, Central token) before any
+# release side effect: a missing/malformed secret aborts here - not only at the
+# final deploy step after the release was already finalized.
+- name: Validate Release Secrets
+  <<: *default_build_option
+  environment:
+    GPG_PRIVATE_KEY:
+      from_secret: gpg_private_key
+    GPG_PASSPHRASE:
+      from_secret: gpg_passphrase
+    CENTRAL_TOKEN_USER:
+      from_secret: central_token_user
+    CENTRAL_TOKEN_PASSWORD:
+      from_secret: central_token_password
+  commands:
+  - sh .drone/validate-release-secrets.sh
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
 
 # Push the tag `release-finish` (from the release branch) to finalize.
 - name: Maven Build
