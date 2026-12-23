@@ -7,7 +7,7 @@ The format is based on [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-23
+## [v0.1.0] - 2026-12-23
 ### Added
 - Initial project structure: Maven multi-module build (`core`, `edl`, `swing`, `examples`).
 - `jlibmpv-core`: `MpvFrameAccurateFlags` (frame-accurate MPV option helpers).
@@ -20,16 +20,6 @@ The format is based on [Semantic Versioning](https://semver.org/).
 - Runnable examples fat jar with an interactive player (`InteractivePlayer`): a single  `java -jar` entry point that plays a given file and maps the common player operations  (play/pause, seek, frame step) onto keyboard keys, doubling as a living API reference.
 - When the OpenGL video pipeline fails to start (for example no usable OpenGL context,  or a failed render-context creation), `MpvRenderPanel` reports the failure on the EDT  through a settable `StartupFailureHandler` instead of leaving a black window. The  library never terminates the JVM by itself — the host application decides what to do  (show a message and stay up, fall back to software rendering, or, for a standalone  process, exit). The examples install a "log and exit" handler.
 - Aspect-ratio-preserving video scaling in `MpvRenderPanel`: when the window size  differs from the frame size, the frame is scaled and centered (letterboxed/pillarboxed)  into the window instead of being stretched or cropped. It renders into a window-sized  offscreen framebuffer and blits the fit region, so the aspect-corrected display size  (`MpvPlayer.getDisplaySize()`) drives the fit, reproducing mpv's own  letterbox/pillarbox decision. New `MpvPlayer` API: `getVideoSize()` (native  frame size), `getDisplaySize()` (aspect-corrected display size) and the  `MpvPlayer.VideoSize` record.
-- add software rendering API with Java2D panel
-- add RemoteNativeLocator for self-contained mpv-natives releases
 
-### Changed
-- present the mpv frame via an offscreen framebuffer
-
-### Fixed
-- let the application decide what to do on a GL startup failure
-- decode native strings from libmpv as UTF-8
-- force LC_NUMERIC=C on macOS before creating an mpv handle
-
-[unreleased]: https://git.phoenix.ipv64.de/David/jlibmpv.git/compare/main...HEAD
-[0.1.0]: https://git.phoenix.ipv64.de/David/jlibmpv.git/releases/tag/0.1.0
+[unreleased]: https://github.com/kirbylink/jlibmpv/compare/main...HEAD
+[v0.1.0]: https://github.com/kirbylink/jlibmpv/releases/tag/v0.1.0

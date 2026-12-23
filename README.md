@@ -25,6 +25,29 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
 | `jlibmpv-swing` | Swing integration: a JOGL-backed render panel that draws the player into a `JComponent`. |
 | `jlibmpv-examples` | Runnable quick-start examples. |
 
+## Installation
+
+jlibmpv is published to **Maven Central**. Add the modules you need — typically
+`jlibmpv-core` (player handle and JNA bridge), plus `jlibmpv-swing` for the
+Swing render panel and `jlibmpv-edl` for EDL parsing. The `jlibmpv-examples`
+module is a showcase and is not published.
+
+**Maven**
+
+```xml
+<dependency>
+  <groupId>io.github.kirbylink</groupId>
+  <artifactId>jlibmpv-core</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+**Gradle**
+
+```groovy
+implementation 'io.github.kirbylink:jlibmpv-core:0.1.0'
+```
+
 ## Requirements
 
 - **JDK 17+**

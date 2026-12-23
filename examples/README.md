@@ -21,6 +21,12 @@ Currently included:
   black, not clamped, not scrambled) in one shot. Exits by itself with 0
   (rendered correctly), 1 (bright bands rendered dark — a clamp), or 3 (no
   frame rendered).
+- **`ScaleVerify`** — numeric regression probe for upscale scaling artifacts
+  (banding / posterization) in the OpenGL render pipeline. It renders a 4:3
+  luma/hue ramp at 1:1 and upscaled frame sizes, captures each frame
+  in-process and reports banding metrics. A diagnostic rather than a reference
+  example; its JavaDoc documents the full option set (`--sw`, `--dither`,
+  `--scale`, `--cscale`, `--size`, `--evidence-dir`) and the exit codes.
 
 ## Requirements
 
