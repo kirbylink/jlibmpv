@@ -202,12 +202,6 @@ xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
 
 See [BUILD.md](BUILD.md) for more.
 
-## CI
-
-This repository is developed on Gitea (CI: Drone, `.drone.yml`) and mirrored to GitHub.
-GitHub CI is driven by the workflows in `.github/workflows/`; the Gitea-specific `.drone.yml`
-is not part of the GitHub mirror.
-
 ## License
 
 [MIT](LICENSE). The native `libmpv` binary (dual-licensed LGPL-2.1-or-later / GPL-3.0-or-later)
