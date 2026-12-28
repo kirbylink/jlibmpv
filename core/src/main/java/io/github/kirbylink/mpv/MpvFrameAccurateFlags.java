@@ -10,14 +10,14 @@ import java.util.List;
  * all seeks are performed with identical frame accuracy:</p>
  *
  * <ul>
- *   <li>{@code --hr-seek=yes} – frame-accurate seeking instead of keyframe
+ *   <li>{@code --hr-seek=yes} - frame-accurate seeking instead of keyframe
  *       seeking, so EDL start/end boundaries and absolute seeks are honoured
  *       exactly.</li>
- *   <li>{@code --demuxer-max-bytes=150M} – normalises the demuxer buffer so
+ *   <li>{@code --demuxer-max-bytes=150M} - normalises the demuxer buffer so
  *       long EDL ranges do not close prematurely.</li>
- *   <li>{@code --demuxer-readahead-secs=1} – keeps read-ahead minimal to
+ *   <li>{@code --demuxer-readahead-secs=1} - keeps read-ahead minimal to
  *       reduce latency on seeks.</li>
- *   <li>{@code --video-sync=audio} – anchors video to audio timestamps for
+ *   <li>{@code --video-sync=audio} - anchors video to audio timestamps for
  *       stable timing when the video has an audio track.</li>
  * </ul>
  *
