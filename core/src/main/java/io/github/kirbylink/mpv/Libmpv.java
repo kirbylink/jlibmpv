@@ -475,6 +475,7 @@ public interface Libmpv extends com.sun.jna.Library {
    * the Windows C runtime starts in "C" and the JVM does not switch it to
    * the system locale, so on Windows this call is a no-op safety net.</p>
    */
+  @SuppressWarnings("java:S1181") // JNA throws UnsatisfiedLinkError (an Error), not an Exception
   static void setNumericLocaleC() {
     LocaleSpec spec = localeSpecFor(System.getProperty("os.name"));
     try {

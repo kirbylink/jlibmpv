@@ -67,7 +67,7 @@ class MpvSwImagePanelTest {
   }
 
   @Test
-  void shouldRepaint_whenSwFrameBecomesAvailable() throws Exception {
+  void shouldRepaint_whenSwFrameBecomesAvailable() {
     when(player.getSwFrame()).thenReturn(solidImage(10, 10, 0x123456));
     MpvSwImagePanel panel = spy(new MpvSwImagePanel(player));
     panel.start();

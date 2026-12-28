@@ -16,12 +16,14 @@ import org.junit.jupiter.api.Test;
  */
 class LibmpvStructuresTest {
 
+  @SuppressWarnings("java:S125") // documents the C struct layout, not commented-out code
   @Test
   void shouldMatchCLayout_whenMpvEventSizeIsChecked() {
     // client.h: { int event_id; int error; int64_t reply_userdata; void* data; }
     assertThat(nativeSize(Libmpv.mpv_event.class)).isEqualTo(24);
   }
 
+  @SuppressWarnings("java:S125") // documents the C struct layout, not commented-out code
   @Test
   void shouldMatchCLayout_whenMpvEventPropertySizeIsChecked() {
     // client.h: { char* name; mpv_format format; void* data; }
@@ -29,6 +31,7 @@ class LibmpvStructuresTest {
     assertThat(nativeSize(Libmpv.mpv_event_property.class)).isEqualTo(24);
   }
 
+  @SuppressWarnings("java:S125") // documents the C struct layout, not commented-out code
   @Test
   void shouldMatchCLayout_whenMpvEventLogMessageSizeIsChecked() {
     // client.h: { char* prefix; char* level; char* text; int log_level; }
@@ -36,6 +39,7 @@ class LibmpvStructuresTest {
     assertThat(nativeSize(Libmpv.mpv_event_log_message.class)).isEqualTo(32);
   }
 
+  @SuppressWarnings("java:S125") // documents the C struct layout, not commented-out code
   @Test
   void shouldMatchCLayout_whenMpvRenderParamSizeIsChecked() {
     // render.h: { mpv_render_param_type type; void* data; }
