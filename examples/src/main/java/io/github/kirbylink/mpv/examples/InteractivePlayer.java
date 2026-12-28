@@ -37,12 +37,12 @@ import org.slf4j.LoggerFactory;
  * <p>Keys (Windows-style key names):</p>
  *
  * <ul>
-* <li>Space -- {@link MpvPlayer#togglePlay()}</li>
-   *   <li>Left / Right -- {@link MpvPlayer#seekRelative(double)} by 10 s</li>
-   *   <li>Up / Down -- {@link MpvPlayer#seekKeyframeBackward()} /
+* <li>Space - {@link MpvPlayer#togglePlay()}</li>
+   *   <li>Left / Right - {@link MpvPlayer#seekRelative(double)} by 10 s</li>
+   *   <li>Up / Down - {@link MpvPlayer#seekKeyframeBackward()} /
    *       {@link MpvPlayer#seekKeyframeForward()}</li>
-   *   <li>, / . -- {@link MpvPlayer#frameBackStep()} / {@link MpvPlayer#frameStep()}
-   *   <li>Q -- stop and exit ({@link MpvPlayer#close()})
+   *   <li>, / . - {@link MpvPlayer#frameBackStep()} / {@link MpvPlayer#frameStep()}
+   *   <li>Q - stop and exit ({@link MpvPlayer#close()})
    * </ul>
    *
    * <p>All keys are arrow, space and letter keys that sit on the same

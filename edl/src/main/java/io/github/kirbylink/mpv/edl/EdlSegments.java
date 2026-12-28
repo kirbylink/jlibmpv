@@ -16,7 +16,7 @@ import java.util.Optional;
  * timeline is the <em>concatenation</em> of the sections: its total length is the sum of all section
  * durations, and every transition from one section to the next (i.e. every cut in the original
  * material) lands at the <em>cumulative</em> sum of the durations that precede it. Those cumulative
- * positions are what {@link #cutPositions()} returns -- they are in the same (summed) time base the
+ * positions are what {@link #cutPositions()} returns - they are in the same (summed) time base the
  * player reports as its duration, so they can be drawn directly on the preview timeline.</p>
  *
  * @param segments the played sections, in the order the preview plays them

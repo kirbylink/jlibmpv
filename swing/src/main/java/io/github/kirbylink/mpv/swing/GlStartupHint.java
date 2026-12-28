@@ -51,7 +51,7 @@ public final class GlStartupHint {
           + "'java --add-opens java.desktop/sun.awt=ALL-UNNAMED -jar "
           + "<examples-jar> <video>'. If the flag is already set, the session "
           + "itself has no usable graphics context (virtual machine without 3D "
-          + "acceleration, RDP session) -- enable 3D acceleration or relaunch "
+          + "acceleration, RDP session) - enable 3D acceleration or relaunch "
           + "with --sw (software rendering).";
     }
     return "";

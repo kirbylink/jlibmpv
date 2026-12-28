@@ -27,7 +27,7 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>The canvas is a {@code double-buffered, RGB} GL canvas. The mpv render
  * context is created inside the {@code init} callback, used inside
- * {@code display()}, and released inside {@code dispose()} -- always on the
+ * {@code display()}, and released inside {@code dispose()} - always on the
  * owning GL thread, as required by the render API. Redraws are driven by a
  * {@link Timer} at ~60 fps; each {@code display()} call paces itself against
  * the video's target display time via mpv's render API.</p>
@@ -106,7 +106,7 @@ public class MpvRenderPanel extends JPanel {
   // Policy to apply when the video pipeline could not be started. Deliberately
   // a library-neutral seam: the panel only reports the failure, and the
   // application decides what to do (show a dialog, fall back to software
-  // rendering, or -- for a standalone process -- exit). No handler means
+  // rendering, or - for a standalone process - exit). No handler means
   // "log and stay up", because a library must never terminate its host app.
   // Transient like the player: a serialization round trip would not restore a
   // meaningful handler, so it is not part of the panel's persistent state.
@@ -115,7 +115,7 @@ public class MpvRenderPanel extends JPanel {
   /**
    * Creates a render panel for the given player. The panel is a container
    * (BorderLayout) that will hold the GL canvas, which is created lazily by
-   * {@link #start()} -- nothing renders until the panel is started and realized.
+   * {@link #start()} - nothing renders until the panel is started and realized.
    *
    * @param player the in-process mpv player whose render context this panel will host
    */
@@ -127,7 +127,7 @@ public class MpvRenderPanel extends JPanel {
   /**
    * Creates the GL canvas and starts the redraw timer. Idempotent: a second
    * call while the canvas exists is ignored. Must be called on the EDT; calling
-   * it before the player is initialized is fine -- the mpv render context is
+   * it before the player is initialized is fine - the mpv render context is
    * created in the GL {@code init()} callback, which happens after the canvas
    * is realized. A panel whose startup has already failed renders nothing even
    * if started again; create a new panel to retry.
@@ -226,7 +226,7 @@ public class MpvRenderPanel extends JPanel {
    * The report is scheduled on the event dispatch thread, where application-level
    * reaction is safe, and the failure is logged at warn level. What actually
    * happens next is delegated to the {@link #setStartupFailureHandler} handler
-   * -- this class deliberately decides nothing about shutting the application
+   * - this class deliberately decides nothing about shutting the application
    * down, because as a library it must never terminate the JVM that hosts it.
    * With no handler installed, the failure is only logged and the (already
    * empty) window is left to the caller.
@@ -284,7 +284,7 @@ public class MpvRenderPanel extends JPanel {
   /**
    * GL {@code dispose} callback: releases the offscreen framebuffer and hands
    * over to the player, which frees its render context. Runs on the owning GL
-   * thread -- freeing the render context from any other thread corrupts the GL
+   * thread - freeing the render context from any other thread corrupts the GL
    * state.
    *
    * @param drawable the canvas whose context is about to be destroyed
@@ -356,12 +356,12 @@ public class MpvRenderPanel extends JPanel {
    * <p>Both the window fit region and the blit source are computed from the
    * <em>aspect-corrected display size</em> ({@link MpvPlayer#getDisplaySize()},
    * e.g. 1024x576 for a 720x576 16:9 anamorphic frame), not from the native
-   * size -- that reproduces mpv's own internal letterbox/pillarbox decision.
+   * size - that reproduces mpv's own internal letterbox/pillarbox decision.
    * mpv already applies the pixel-aspect correction inside the native FBO,
    * fitting the (display-sized) frame into it and padding the rest with black
    * bars; so the actual image only occupies a sub-region of the FBO when the
    * display aspect differs from the native one. The blit therefore copies only
-   * that content sub-region, not the whole FBO -- stretching the whole FBO would
+   * that content sub-region, not the whole FBO - stretching the whole FBO would
    * scale those internal bars along with the frame and distort it (e.g. an
    * anamorphic 720x576 16:9 frame would come out 2.5:1). For square-pixel
    * content the display size equals the native size, the content sub-region is
@@ -417,7 +417,7 @@ public class MpvRenderPanel extends JPanel {
   /**
    * Copies the final frame (already in {@code offscreenFbo}, scaled and
    * pillarboxed if needed) into the window's default framebuffer. Only the
-   * color buffer is blitted -- the window's default framebuffer may have no
+   * color buffer is blitted - the window's default framebuffer may have no
    * depth/stencil attachments, which a depth-inclusive blit would reject.
    *
    * @param gl the current GL context of the canvas
@@ -485,7 +485,7 @@ public class MpvRenderPanel extends JPanel {
    * back into a {@link BufferedImage} and passed to {@code consumer} (on the
    * owning GL thread). The request fires exactly once; a second call before it
    * is consumed replaces the pending consumer. The image has its top-left
-   * corner at (0, 0) in the image's own coordinate system -- i.e. it is the
+   * corner at (0, 0) in the image's own coordinate system - i.e. it is the
    * *unflipped* framebuffer, the same way mpv fills it.
    *
    * <p>Intended for diagnostics (e.g. verifying that the pipeline actually
@@ -535,7 +535,7 @@ public class MpvRenderPanel extends JPanel {
    * Selects the OpenGL profile the canvas is created with: the highest
    * available <b>core</b> profile (4.x, then 3.x). libmpv's render API needs a
    * 3.0+ context, and requesting a core profile is what makes macOS expose its
-   * real (3.x/4.x) capability -- the JOGL default (compatibility) profile
+   * real (3.x/4.x) capability - the JOGL default (compatibility) profile
    * negotiates a legacy 2.1 context on macOS even on capable GPUs.
    *
    * <p>If neither core profile is available (e.g. a virtual machine whose
