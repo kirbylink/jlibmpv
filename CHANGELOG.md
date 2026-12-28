@@ -7,14 +7,10 @@ The format is based on [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.1.1] - 2026-12-28
 ### Fixed
-- `MpvFrameAccurateFlags`: the default option list no longer includes
-  `--demuxer-lavf-o=fflags=+genpts`. For H.264 streams with B-frames whose packets
-  carry DTS only, libavformat regenerates timestamps that can be off by the
-  reordering delay, so an exact seek could land a few frames past the requested
-  position. The AVI/MKV/MP4 demuxers deliver the container's own timestamps, so
-  the flag is not needed for well-formed files; callers that must play a file with
-  genuinely broken timestamps can re-add it via `MpvPlayer.setOption()`.
+- `MpvFrameAccurateFlags`: the default option list no longer includes  `--demuxer-lavf-o=fflags=+genpts`. For H.264 streams with B-frames whose packets  carry DTS only, libavformat regenerates timestamps that can be off by the  reordering delay, so an exact seek could land a few frames past the requested  position. The AVI/MKV/MP4 demuxers deliver the container's own timestamps, so  the flag is not needed for well-formed files; callers that must play a file with  genuinely broken timestamps can re-add it via `MpvPlayer.setOption()`.
+- drop genpts demuxer flag that breaks frame-accurate seeking
 
 ## [v0.1.0] - 2026-12-23
 ### Added
@@ -31,4 +27,5 @@ The format is based on [Semantic Versioning](https://semver.org/).
 - Aspect-ratio-preserving video scaling in `MpvRenderPanel`: when the window size  differs from the frame size, the frame is scaled and centered (letterboxed/pillarboxed)  into the window instead of being stretched or cropped. It renders into a window-sized  offscreen framebuffer and blits the fit region, so the aspect-corrected display size  (`MpvPlayer.getDisplaySize()`) drives the fit, reproducing mpv's own  letterbox/pillarbox decision. New `MpvPlayer` API: `getVideoSize()` (native  frame size), `getDisplaySize()` (aspect-corrected display size) and the  `MpvPlayer.VideoSize` record.
 
 [unreleased]: https://github.com/kirbylink/jlibmpv/compare/main...HEAD
+[v0.1.1]: https://github.com/kirbylink/jlibmpv/compare/v0.1.0...v0.1.1
 [v0.1.0]: https://github.com/kirbylink/jlibmpv/releases/tag/v0.1.0
