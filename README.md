@@ -38,14 +38,14 @@ module is a showcase and is not published.
 <dependency>
   <groupId>io.github.kirbylink</groupId>
   <artifactId>jlibmpv-core</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
 </dependency>
 ```
 
 **Gradle**
 
 ```groovy
-implementation 'io.github.kirbylink:jlibmpv-core:0.1.0'
+implementation 'io.github.kirbylink:jlibmpv-core:0.1.1'
 ```
 
 ## Requirements
