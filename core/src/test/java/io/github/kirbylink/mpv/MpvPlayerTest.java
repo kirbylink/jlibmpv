@@ -23,7 +23,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 import io.github.kirbylink.mpv.locator.MpvLibraryLocator;
 import io.github.kirbylink.mpv.locator.SystemPropertyLocator;
-import java.nio.charset.StandardCharsets;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -1199,7 +1199,7 @@ class MpvPlayerTest {
 
   @Test
   void shouldThrow_whenCreateWithoutAnyLocatorResolves() {
-    MpvLibraryLocator emptyLocator = () -> Optional.empty();
+    MpvLibraryLocator emptyLocator = Optional::empty;
     List<MpvLibraryLocator> locators = List.of(emptyLocator);
     assertThatThrownBy(() -> MpvPlayer.create(locators))
         .isInstanceOf(IllegalArgumentException.class)

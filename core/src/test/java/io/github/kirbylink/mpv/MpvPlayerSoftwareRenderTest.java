@@ -325,7 +325,6 @@ class MpvPlayerSoftwareRenderTest {
   private void stubRenderWritingPixel(int x, int y, int r, int g, int b) {
     when(mpv.mpv_render_context_render(any(), any())).thenAnswer(invocation -> {
       Pointer params = invocation.getArgument(1);
-      int width = 0;
       long stride = 0;
       Pointer buffer = null;
       for (long off = 0; ; off += 16) {
@@ -335,7 +334,9 @@ class MpvPlayerSoftwareRenderTest {
         }
         Pointer data = params.getPointer(off + 8);
         switch (type) {
-          case PARAM_SW_SIZE -> width = data.getInt(0);
+          case PARAM_SW_SIZE -> {
+            // the frame size is not needed: the pixel offset uses stride only
+          }
           case PARAM_SW_STRIDE -> stride = data.getLong(0);
           case PARAM_SW_POINTER -> buffer = data;
           default -> {

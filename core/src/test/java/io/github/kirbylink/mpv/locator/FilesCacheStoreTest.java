@@ -74,7 +74,7 @@ class FilesCacheStoreTest {
     Path dir = blocked.resolve("nested");
     var store = FilesCacheStore.of(tempDir);
 
-    Throwable error = catchThrowableOfType(() -> store.ensureDirectory(dir), IOException.class);
+    Throwable error = catchThrowableOfType(IOException.class, () -> store.ensureDirectory(dir));
 
     assertThat(error).isNotNull();
   }
@@ -105,15 +105,16 @@ class FilesCacheStoreTest {
     Files.createDirectory(dir);
 
     Throwable error = catchThrowableOfType(
-        () -> FilesCacheStore.of(tempDir).write(dir, BYTES), IOException.class);
+        IOException.class, () -> FilesCacheStore.of(tempDir).write(dir, BYTES));
 
     assertThat(error).isNotNull();
   }
 
   @Test
-  void shouldPropagateFailure_whenReadTargetIsMissing() throws IOException {
+  void shouldPropagateFailure_whenReadTargetIsMissing() {
     Throwable error = catchThrowableOfType(
-        () -> FilesCacheStore.of(tempDir).readAll(tempDir.resolve("missing.so")), IOException.class);
+        IOException.class,
+        () -> FilesCacheStore.of(tempDir).readAll(tempDir.resolve("missing.so")));
 
     assertThat(error).isInstanceOf(NoSuchFileException.class);
   }

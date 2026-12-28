@@ -115,15 +115,24 @@ class ClasspathNativeLocatorTest {
 
   @Test
   void shouldPreferPerArchResourceOverUniversal_whenBothExist() throws Exception {
-    // For arm64 both /natives/macosx/arm64/libmpv.dylib (per-arch) and
-    // /natives/macos/libmpv.dylib (universal) exist on the test classpath. The
-    // per-arch entry must win: the universal fallback is only reached when no
-    // per-arch resource is present.
-    var locator = ClasspathNativeLocator.forPlatform("macos", "arm64");
+    // The candidate list is the locator's priority contract: the first directory
+    // holding the resource wins. With the per-arch dir first, the per-arch dylib
+    // ("mac-bytes") beats the universal one ("universal-mac-bytes"); reversing
+    // the list flips the result. forPlatform()'s ordering of the macOS dirs is
+    // covered by shouldFallThroughToMacosxDir_whenForPlatformMacArm64 above.
+    var perArchFirst =
+        new ClasspathNativeLocator(List.of("macosx/arm64", "macos"), "libmpv.dylib");
 
-    String located = locator.locate().orElseThrow();
+    String locatedPerArch = perArchFirst.locate().orElseThrow();
 
-    assertThat(Files.readString(Path.of(located))).isEqualTo("mac-bytes");
+    assertThat(Files.readString(Path.of(locatedPerArch))).isEqualTo("mac-bytes");
+
+    var universalFirst =
+        new ClasspathNativeLocator(List.of("macos", "macosx/arm64"), "libmpv.dylib");
+
+    String locatedUniversal = universalFirst.locate().orElseThrow();
+
+    assertThat(Files.readString(Path.of(locatedUniversal))).isEqualTo("universal-mac-bytes");
   }
 
   @Test

@@ -43,7 +43,7 @@ class HttpFetcherTest {
   }
 
   @Test
-  void shouldThrow_whenResponseIsNotFound() throws Exception {
+  void shouldThrow_whenResponseIsNotFound() {
     assertThatThrownBy(() -> new HttpFetcher().fetch(serve("/missing", 404, new byte[0])))
         .isInstanceOf(IOException.class)
         .hasMessageContaining("HTTP 404");
@@ -56,7 +56,7 @@ class HttpFetcherTest {
   }
 
   @Test
-  void shouldThrow_whenResponseExceedsMaxBytes() throws Exception {
+  void shouldThrow_whenResponseExceedsMaxBytes() {
     byte[] oversized = new byte[1024];
     // 1 KiB body against a 100-byte cap: the fetch must fail before the
     // (large) response is buffered in full.
