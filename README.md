@@ -10,8 +10,8 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
 > **Licensing note.** The Java code in this repository is MIT-licensed and does **not**
 > bundle any native binaries. The native `libmpv` library it talks to is
 > **dual-licensed** under [LGPL-2.1-or-later](https://www.gnu.org/licenses/lgpl-2.1.html)
-> and [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) — which one applies
-> depends on how the native build was made — and must be provided at runtime by you (or
+> and [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) -- which one applies
+> depends on how the native build was made -- and must be provided at runtime by you (or
 > by your application). The [`mpv-natives`](https://github.com/kirbylink/mpv-natives)
 > assets, fetchable via the opt-in `RemoteNativeLocator`, are built on the LGPL path, so
 > they can be embedded into any application. This keeps the library itself free of both.
@@ -27,7 +27,7 @@ Swing `GLCanvas` (OpenGL) or into a software pixel buffer (no GPU required).
 
 ## Installation
 
-jlibmpv is published to **Maven Central**. Add the modules you need — typically
+jlibmpv is published to **Maven Central**. Add the modules you need -- typically
 `jlibmpv-core` (player handle and JNA bridge), plus `jlibmpv-swing` for the
 Swing render panel and `jlibmpv-edl` for EDL parsing. The `jlibmpv-examples`
 module is a showcase and is not published.
@@ -79,7 +79,7 @@ Alternatively, the opt-in `RemoteNativeLocator` downloads a self-built,
 self-contained `libmpv` from the [`mpv-natives`](https://github.com/kirbylink/mpv-natives)
 releases (pinned to the same mpv version the bindings are validated against),
 verifies its SHA-256 against the release `checksums.txt`, and caches it under
-`~/.jlibmpv/natives-remote/<version>/` — no download or checksum on subsequent
+`~/.jlibmpv/natives-remote/<version>/` -- no download or checksum on subsequent
 starts. It is **not** part of the default chain, so `MpvPlayer.create()` never
 touches the network. Currently only x86_64/amd64 assets are published (Linux,
 Windows); ARM64 and 32-bit builds get an empty result and must resolve
@@ -158,9 +158,9 @@ start-up, there is no runtime API for it, and a manifest `Add-Opens` would only
 open the library's *own* packages (the wrong direction). So the flag belongs to
 whatever launcher starts the JVM:
 
-- `java -jar` / `java -cp` — put it in front of `-jar` / `-cp`.
+- `java -jar` / `java -cp` -- put it in front of `-jar` / `-cp`.
 - a packaged application (`jpackage`, a `.bat`/`.sh` launcher, an IDE run
-  configuration, `warp`) — add it to the generated launch command.
+  configuration, `warp`) -- add it to the generated launch command.
 
 Notes on scope and platforms:
 

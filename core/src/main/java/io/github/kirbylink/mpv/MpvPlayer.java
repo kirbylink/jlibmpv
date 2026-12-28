@@ -194,7 +194,7 @@ public class MpvPlayer implements AutoCloseable {
   private volatile boolean renderCtxReady = false;
   // Software rendering state (only used when renderApi == SOFTWARE). Written by
   // setSwTargetSize() (synchronized, like initialize()) before the render thread
-  // is started, and read by the render thread only — the monitor hand-off plus
+  // is started, and read by the render thread only -- the monitor hand-off plus
   // the Thread.start() happens-before edge make the values visible there.
   private int swWidth;
   private int swHeight;
@@ -1201,7 +1201,7 @@ public class MpvPlayer implements AutoCloseable {
   }
 
   /**
-   * A video frame size in pixels. {@code (0, 0)} means "not (yet) known" —
+   * A video frame size in pixels. {@code (0, 0)} means "not (yet) known" --
    * for example before a video track has been decoded, or for audio-only media.
    *
    * @param width the frame width in pixels (0 if unknown)
@@ -1300,7 +1300,7 @@ public class MpvPlayer implements AutoCloseable {
    * Seeks forward by the given amount.
    *
    * <p>Despite the {@code seekKeyframe...} name, this is a plain frame-exact
-   * forward seek by {@code seconds} — it does not snap to a keyframe. Use
+   * forward seek by {@code seconds} -- it does not snap to a keyframe. Use
    * {@link #seekKeyframeForward()} to keyframe-step. Fire-and-forget and
    * thread-safe. Silently ignored if no file is loaded or the player has been
    * closed.</p>
@@ -1315,7 +1315,7 @@ public class MpvPlayer implements AutoCloseable {
    * Seeks backward by the given amount.
    *
    * <p>Despite the {@code seekKeyframe...} name, this is a plain frame-exact
-   * backward seek by {@code seconds} — it does not snap to a keyframe. Use
+   * backward seek by {@code seconds} -- it does not snap to a keyframe. Use
    * {@link #seekKeyframeBackward()} to keyframe-step. Fire-and-forget and
    * thread-safe. Silently ignored if no file is loaded or the player has been
    * closed.</p>
@@ -1614,8 +1614,8 @@ public class MpvPlayer implements AutoCloseable {
    *
    * <p>If {@link #close()} already timed out waiting for this release (the
    * render panel was stopped only after the player was closed), it also
-   * destroys the mpv handle here — on this GL thread, directly after the
-   * render context that references it is gone — instead of leaving a dead
+   * destroys the mpv handle here -- on this GL thread, directly after the
+   * render context that references it is gone -- instead of leaving a dead
    * handle behind.</p>
    */
   public void onGlDispose() {

@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
  * <p>Downloads are bounded by a maximum response size (a few hundred MiB is far
  * more than any {@code libmpv} asset or its {@code checksums.txt} ever needs).
  * Without the cap, {@code readAllBytes()} would grow to whatever a malicious or
- * broken server streamed, so a poisoned {@code mpv-natives} endpoint — or a
- * misbehaving redirect target — could exhaust process memory before the SHA-256
+ * broken server streamed, so a poisoned {@code mpv-natives} endpoint -- or a
+ * misbehaving redirect target -- could exhaust process memory before the SHA-256
  * check ever runs. Responses above the cap fail the fetch.</p>
  */
 final class HttpFetcher implements RemoteNativeLocator.Fetcher {

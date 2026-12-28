@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Generates a 4:3 test image (a horizontal luma ramp on top, a horizontal
  * hue ramp on the bottom) and renders it through the normal OpenGL path at two
- * frame sizes — 1:1 (720x540) and upscaled (1024x576, the real ManualCut
+ * frame sizes -- 1:1 (720x540) and upscaled (1024x576, the real ManualCut
  * preview case, where the 4:3 video is pillarboxed to ~768x576). Each rendered
  * frame is captured in-process from the panel's offscreen framebuffer (no
  * screen capture, no timing race), the luma and chroma ramps are sampled, and
@@ -71,8 +71,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>By default the probe runs 1:1 (720x540) and the upscaled preview case
  * (1024x576). {@code --size} adds (or replaces, with {@code --size} only)
- * arbitrary frame sizes, useful for isolating whether the video scale step —
- * not the GL context — is what breaks the ramp.</p>
+ * arbitrary frame sizes, useful for isolating whether the video scale step --
+ * not the GL context -- is what breaks the ramp.</p>
  *
  * <p>Exit codes: 0 = no strong banding at either size, 1 = strong banding
  * detected (at the upscaled size), 2 = usage / setup error, 3 = no frame
@@ -375,7 +375,7 @@ public final class ScaleVerify {
               + "height changed from 720x540) isolates which scale axis breaks.");
       return 1;
     }
-    log.info("NO STRONG BANDING at any tested size — the pipeline is not the cause.");
+    log.info("NO STRONG BANDING at any tested size -- the pipeline is not the cause.");
     return 0;
   }
 
@@ -404,7 +404,7 @@ public final class ScaleVerify {
     MpvPlayer player = MpvPlayer.create(locators, config);
     if (options.software) {
       // The software target size is the frame the player upscales into on the
-      // CPU — set it to the frame size under test so the same 720x540 -> WxH
+      // CPU -- set it to the frame size under test so the same 720x540 -> WxH
       // upscale runs through mpv's scaler without any GL draw.
       player.setSwTargetSize(frameW, frameH);
     }
@@ -448,7 +448,7 @@ public final class ScaleVerify {
         got = awaitNonBlackFrame(panel, label);
       }
       if (got == null) {
-        log.error("No non-black frame was rendered within {}s at {} — nothing to measure",
+        log.error("No non-black frame was rendered within {}s at {} -- nothing to measure",
             CAPTURE_TIMEOUT_S, label);
         return false;
       }

@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * (720x576, luma 0/16/64/128/192/235/255/80), so the check runs with a single
  * command and no fixture file. Passing an image instead verifies that specific
  * file. The point is to answer "does the GL pipeline render correctly on this
- * machine" (not black, not clamped, not scrambled) in one shot — e.g. for a
+ * machine" (not black, not clamped, not scrambled) in one shot -- e.g. for a
  * fresh setup, a "video looks wrong" report, or a regression check.</p>
  *
  * <p>Usage:</p>
@@ -111,8 +111,8 @@ public final class ClampVerify {
   private record ParsedArgs(File evidence, File image) {}
 
   /**
-   * The source to verify: the decoded image, the file the player loads, and —
-   * for a generated ramp — the temporary file to delete afterwards.
+   * The source to verify: the decoded image, the file the player loads, and --
+   * for a generated ramp -- the temporary file to delete afterwards.
    */
   private record Source(BufferedImage expected, File toLoad, Path toCleanup) {}
 
@@ -318,7 +318,7 @@ public final class ClampVerify {
     panel.stop();
     player.close();
     if (!gotFrame || captured.get() == null) {
-      log.error("No frame was rendered within {}s — nothing to measure", CAPTURE_TIMEOUT_S);
+      log.error("No frame was rendered within {}s -- nothing to measure", CAPTURE_TIMEOUT_S);
       return 3;
     }
 

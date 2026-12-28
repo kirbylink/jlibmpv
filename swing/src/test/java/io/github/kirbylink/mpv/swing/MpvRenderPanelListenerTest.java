@@ -275,7 +275,7 @@ class MpvRenderPanelListenerTest {
     void shouldFitByDisplaySize_whenVideoIsAnamorphic() {
       // Anamorphic 16:9 TV recording: 720x576 (5:4) native, 1024x576 display
       // size (SAR 16:15). Shown in a 16:9 1024x576 window, mpv's own fit fills
-      // the whole window — the fit must be computed from the DISPLAY size, not
+      // the whole window -- the fit must be computed from the DISPLAY size, not
       // the native one (fitting the native 5:4 would pillarbox it).
       when(player.getVideoSize()).thenReturn(new MpvPlayer.VideoSize(720, 576));
       when(player.getDisplaySize()).thenReturn(new MpvPlayer.VideoSize(1024, 576));
@@ -296,7 +296,7 @@ class MpvRenderPanelListenerTest {
       // mpv applies the pixel-aspect correction inside the native FBO, fitting
       // the 16:9 (1024x576) frame into the 720x576 surface: content 720x405,
       // centered at y=85 (letterbox bars top and bottom). Only that content
-      // sub-region is blitted into the full-window fit — blitting the whole FBO
+      // sub-region is blitted into the full-window fit -- blitting the whole FBO
       // would stretch the bars along with the frame and distort it.
       verify(gl3).glBlitFramebuffer(0, 85, 720, 490, 0, 0, 1024, 576,
           GL.GL_COLOR_BUFFER_BIT, GL.GL_LINEAR);
