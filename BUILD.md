@@ -24,12 +24,12 @@ xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
 ```
 
 Pass a screen size large enough for the dialog under test; the Xvfb default (640x480) is
-too small and makes clicks fail with “component out of the boundaries of the screen”.
+too small and makes clicks fail with "component out of the boundaries of the screen".
 
 ## Run the examples
 
-The `examples` module will contain runnable quick-starts. They require a loadable `libmpv`
-at runtime — point the JVM at it with `-Dmpv.libmpv.path=/path/to/libmpv` (or rely on the
+The `examples` module ships runnable quick-starts. They require a loadable `libmpv`
+at runtime - point the JVM at it with `-Dmpv.libmpv.path=/path/to/libmpv` (or rely on the
 default platform locations).
 
 ## Native library (libmpv)
@@ -51,7 +51,7 @@ the way to make a self-contained distribution that needs no system package and
 no network access.
 
 Place the shared library in `src/main/resources` under the per-platform path
-`natives/<os>/<arch>/` — Maven copies everything under `src/main/resources` to
+`natives/<os>/<arch>/` - Maven copies everything under `src/main/resources` to
 the classpath root, so the resource ends up exactly where the locator looks:
 
 ```
@@ -70,7 +70,7 @@ libraries cannot be `dlopen`ed straight from a jar) and hands that path to JNA.
 Only the entry matching the running OS/arch is used; the rest are inert.
 
 On macOS you may instead drop a **universal** dylib (one file carrying both
-`arm64` and `x86_64`) at `natives/macos/libmpv.dylib` — no architecture
+`arm64` and `x86_64`) at `natives/macos/libmpv.dylib` - no architecture
 subdirectory. The `.dylib` is the only native format among the supported targets
 that can hold several architectures in one file, so this avoids duplicating the
 same file per architecture; the locator only reaches that location when no
@@ -85,25 +85,6 @@ allowed to redistribute. jlibmpv itself never bundles a `libmpv` (see the note a
 
 ## Publishing
 
-Releases are automated in Drone CI (`.drone.yml`): the release / hotfix /
-dependency-update pipelines run `mvn deploy` via `.drone/deploy-maven.sh` and publish to:
-
-- **GitHub Packages** (`https://maven.pkg.github.com/kirbylink/jlibmpv`) — the always-configured
-  deploy target, authenticated with the `github_token` PAT. This Drone secret is new and must
-  be created before the pipelines can deploy (it is not provisioned yet).
-- **Maven Central** (Sonatype Central Portal) — only when all four release secrets exist
-  (`gpg_private_key`, `gpg_passphrase`, `central_token_user`, `central_token_password`). The
-  deploy then runs `mvn deploy -Prelease`, which GPG-signs every artifact and publishes to
-  Central. Without them the deploy falls back to GitHub Packages only (unsigned) and logs a
-  warning.
-
-The `release` profile in `pom.xml` gates both the signing and the Central publish; ordinary
-local builds are unaffected:
-
-```sh
-mvn verify     # no signing, no publishing
-```
-
-The `examples` module is never published (it is a fat-jar showcase): `maven.deploy.skip=true`
-in `examples/pom.xml` skips the GitHub Packages deploy, and `excludeArtifacts` in the
-`release` profile skips the Central publish.
+Releases are published to Maven Central (`io.github.kirbylink`) and are cut
+automatically by the project's CI release pipelines; there is no manual deploy
+step for contributors. The `examples` module is a showcase and is not published.

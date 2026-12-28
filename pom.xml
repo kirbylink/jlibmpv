@@ -7,7 +7,7 @@
   <artifactId>jlibmpv</artifactId>
   <name>jlibmpv</name>
   <description>Java bindings for the libmpv in-process video player, built on JNA.</description>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
   <packaging>pom</packaging>
   <url>https://github.com/kirbylink/jlibmpv</url>
 
@@ -30,19 +30,6 @@
       <name>KirbyLink</name>
     </developer>
   </developers>
-
-  <distributionManagement>
-    <!-- GitHub Packages is the only deploy target configured unconditionally.
-         Maven Central (Sonatype Central Portal) is added by the `release`
-         profile and needs the `central` server credentials. GitHub Packages
-         has no snapshot support, so there is deliberately no
-         snapshotRepository: develop (SNAPSHOT) is never deployed. -->
-    <repository>
-      <id>github</id>
-      <name>GitHub Packages</name>
-      <url>https://maven.pkg.github.com/kirbylink/jlibmpv</url>
-    </repository>
-  </distributionManagement>
 
   <modules>
     <module>core</module>
@@ -471,8 +458,7 @@
     <!-- Activated by the release/hotfix/dependency-update pipelines via
          `mvn deploy -Prelease` (see .drone/deploy-maven.sh). Signs all
          artifacts with GPG and publishes them to Maven Central (Sonatype
-         Central Portal) in addition to the GitHub Packages deploy from
-         <distributionManagement>. Local `mvn install`/`mvn deploy` runs are
+         Central Portal) - the only deploy target. Local `mvn install` runs are
          unaffected: without the profile nothing is signed or published. -->
     <profile>
       <id>release</id>
@@ -491,9 +477,8 @@
                    .drone/deploy-maven.sh. -->
               <publishingServerId>central</publishingServerId>
               <autoPublish>true</autoPublish>
-              <!-- The examples module is a fat-jar showcase, not a library.
-                   It is additionally skipped for the GitHub Packages deploy
-                   via maven.deploy.skip in examples/pom.xml. -->
+              <!-- The examples module is a fat-jar showcase, not a library,
+                   so it is excluded from the Central bundle here. -->
               <excludeArtifacts>jlibmpv-examples</excludeArtifacts>
             </configuration>
           </plugin>

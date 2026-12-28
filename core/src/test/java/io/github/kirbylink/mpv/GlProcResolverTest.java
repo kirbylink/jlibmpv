@@ -147,7 +147,7 @@ class GlProcResolverTest {
   void shouldCreateResolver_whenOsNameIsNull() {
     // A null os.name is treated as an unknown (non-Windows, non-macOS) OS and
     // therefore takes the libGL path; either the library loads or the resolver
-    // degrades to a plain lookup — in both cases a resolver is produced.
+    // degrades to a plain lookup - in both cases a resolver is produced.
     GlProcResolver resolver = GlProcResolver.resolverFor(null);
 
     assertThat(resolver).isNotNull();

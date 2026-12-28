@@ -10,21 +10,20 @@
 # Release automation: the release / hotfix / dependency-update
 # pipelines below drive gitflow (release-start / release-finish, hotfix-start /
 # hotfix-finish), sync the mirror, create the source-only GitHub release (no
-# built assets - artifacts go to Maven targets) and deploy the artifacts
-# (GitHub Packages always; Maven Central additionally when the GPG/Central
-# secrets exist - see .drone/deploy-maven.sh). Mirror pushes are plain and
-# non-force: if GitHub ever diverges, they fail loudly instead of silently
-# rewriting history. NOTE: until the one-time 1:1 migration (force-push of the
-# full Gitea history to GitHub) has run, the mirror pushes fail on the
+# built assets - artifacts go to Maven targets) and deploy the artifacts to
+# Maven Central, signed with GPG (see .drone/deploy-maven.sh). Mirror pushes are
+# plain and non-force: if GitHub ever diverges, they fail loudly instead of
+# silently rewriting history. NOTE: until the one-time 1:1 migration (force-push
+# of the full Gitea history to GitHub) has run, the mirror pushes fail on the
 # diverged GitHub history - expected, not a pipeline bug.
 #
 # Secrets (configured as Drone secrets, never stored here): sonar_host,
-# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (release
-# API + GitHub Packages deploy), gpg_private_key, gpg_passphrase,
-# central_token_user, central_token_password (Maven Central). The release
-# pipeline validates the last four up front ("Validate Release Secrets") and
-# aborts if any is missing/malformed; the other pipelines fall back to GitHub
-# Packages only, unsigned, when they are absent.
+# sonar_token, plugin_gotifytoken, plugin_gotifyendpoint, github_token (GitHub
+# release page), gpg_private_key, gpg_passphrase, central_token_user,
+# central_token_password (Maven Central). The release pipeline validates the
+# GPG/Central secrets up front ("Validate Release Secrets") and aborts if any is
+# missing/malformed; the deploy script re-checks them for the other pipelines
+# (Maven Central is the only publish target, so there is no fallback).
 #
 # Build note: settings-docker.xml defines the gitflow branch properties in
 # inactive profiles too - never activate those; the pom is the source of truth.
@@ -430,6 +429,23 @@ steps:
       include:
       - refs/tags/release-finish
 
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
 - name: Create git logs and set file permissions
   <<: *default_build_option
   commands:
@@ -457,7 +473,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
   when:
     ref:
@@ -534,11 +550,47 @@ steps:
       include:
       - refs/tags/release-finish
 
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/release-finish
+
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
@@ -722,6 +774,23 @@ steps:
       include:
       - refs/tags/hotfix-finish
 
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
+    fi
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
 - name: Create git logs and set file permissions
   <<: *default_build_option
   commands:
@@ -749,7 +818,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
   when:
     ref:
@@ -827,11 +896,47 @@ steps:
       include:
       - refs/tags/hotfix-finish
 
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
+  when:
+    ref:
+      include:
+      - refs/tags/hotfix-finish
+
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
@@ -996,6 +1101,19 @@ steps:
       git commit -m "docs: Update VERSION.md"
     fi
 
+# Sync the version references in the hand-written docs with the version just
+# written to VERSION.md (issue #53). The script reads VERSION.md, skips
+# SNAPSHOT versions and fails loudly if a documentation anchor has drifted.
+- name: Update versioned docs
+  <<: *default_build_option
+  commands:
+  - sh .drone/update-versioned-docs.sh
+  - git add -u
+  - |
+    if ! git diff --cached --quiet; then
+      git commit -m "docs: Update version references in documentation"
+    fi
+
 - name: Create git logs and set file permissions
   <<: *default_build_option
   commands:
@@ -1019,7 +1137,7 @@ steps:
   - -b
   - main
   - -r
-  - https://git.phoenix.ipv64.de/${DRONE_REPO}.git
+  - https://github.com/kirbylink/${DRONE_REPO_NAME}
   - -o
 
 - name: Commit CHANGELOG.md Updates
@@ -1081,11 +1199,43 @@ steps:
         -d "$JSON_DATA" \
         "$GITHUB_API_URL"
 
+- name: Create Gitea Release
+  <<: *default_build_option
+  environment:
+    GITEA_TOKEN:
+      from_secret: gitea_token
+  commands:
+  - |
+    git fetch --tags
+    TAG_NAME=$(git describe --tags --abbrev=0 --match 'v*' origin/main)
+    git checkout "$TAG_NAME"
+    GITEA_API_URL="https://git.phoenix.ipv64.de/api/v1/repos/David/${DRONE_REPO_NAME}/releases"
+    CHANGELOG_CONTENT=$(jq -Rs . CHANGELOG.md)
+    JSON_DATA=$(jq -n \
+        --arg tag_name "$TAG_NAME" \
+        --arg target_commitish "main" \
+        --arg name "$TAG_NAME" \
+        --argjson body "$CHANGELOG_CONTENT" \
+        '{
+            tag_name: $tag_name,
+            target_commitish: $target_commitish,
+            name: $name,
+            body: $body,
+            draft: false,
+            prerelease: false
+        }')
+    echo "Creating Gitea release $TAG_NAME (source-only, no assets)"
+    curl -L \
+        -X POST \
+        -H "Accept: application/json" \
+        -H "Authorization: Bearer $GITEA_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "$JSON_DATA" \
+        "$GITEA_API_URL"
+
 - name: Deploy Maven Artifacts
   <<: *default_build_option
   environment:
-    GITHUB_TOKEN:
-      from_secret: github_token
     GPG_PRIVATE_KEY:
       from_secret: gpg_private_key
     GPG_PASSPHRASE:
