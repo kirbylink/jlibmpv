@@ -89,6 +89,7 @@ public final class GlProcResolver {
    * @param osName the value of the {@code os.name} system property (any case)
    * @return the resolver matching the given operating system
    */
+  @SuppressWarnings("java:S1181") // JNA raises UnsatisfiedLinkError (an Error) when libGL is absent
   static GlProcResolver resolverFor(String osName) {
     String os = osName == null ? "" : osName.toLowerCase();
     String fallbackLib = fallbackGlLibrary(os);
@@ -134,6 +135,7 @@ public final class GlProcResolver {
    * @param name the OpenGL entry point name (e.g. {@code glViewport})
    * @return the proc address, or {@code null} if the symbol could not be resolved
    */
+  @SuppressWarnings("java:S1181")
   public Pointer resolve(String name) {
     Pointer p = lookup.apply(name);
     if (p != null) {
