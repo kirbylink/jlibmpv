@@ -7,6 +7,15 @@ The format is based on [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `MpvFrameAccurateFlags`: the default option list no longer includes
+  `--demuxer-lavf-o=fflags=+genpts`. For H.264 streams with B-frames whose packets
+  carry DTS only, libavformat regenerates timestamps that can be off by the
+  reordering delay, so an exact seek could land a few frames past the requested
+  position. The AVI/MKV/MP4 demuxers deliver the container's own timestamps, so
+  the flag is not needed for well-formed files; callers that must play a file with
+  genuinely broken timestamps can re-add it via `MpvPlayer.setOption()`.
+
 ## [v0.1.0] - 2026-12-23
 ### Added
 - Initial project structure: Maven multi-module build (`core`, `edl`, `swing`, `examples`).
