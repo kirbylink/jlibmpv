@@ -5,12 +5,12 @@ want to try the library without writing any code.
 
 Currently included:
 
-- **`QuickStart`** — loads a media file and plays it in a small Swing window.
+- **`QuickStart`** - loads a media file and plays it in a small Swing window.
   Closes the window to stop the player.
-- **`InteractivePlayer`** — same, plus keyboard control over the common player
+- **`InteractivePlayer`** - same, plus keyboard control over the common player
   operations (play/pause, seek, frame step) and a status bar. Useful as a
   quick reference for how the `MpvPlayer` API is driven.
-- **`ClampVerify`** — self-test of the OpenGL render pipeline. It renders a
+- **`ClampVerify`** - self-test of the OpenGL render pipeline. It renders a
   ramp of eight vertical luma bands through the GL path, captures one frame
   in-process from the panel's offscreen framebuffer (no screen capture, no
   timing race), compares each band's brightness against the source, and writes
@@ -19,9 +19,9 @@ Currently included:
   single command and no fixture; pass an image to verify that file instead. Use
   it to answer "does the GL pipeline render correctly on this machine" (not
   black, not clamped, not scrambled) in one shot. Exits by itself with 0
-  (rendered correctly), 1 (bright bands rendered dark — a clamp), or 3 (no
+  (rendered correctly), 1 (bright bands rendered dark - a clamp), or 3 (no
   frame rendered).
-- **`ScaleVerify`** — numeric regression probe for upscale scaling artifacts
+- **`ScaleVerify`** - numeric regression probe for upscale scaling artifacts
   (banding / posterization) in the OpenGL render pipeline. It renders a 4:3
   luma/hue ramp at 1:1 and upscaled frame sizes, captures each frame
   in-process and reports banding metrics. A diagnostic rather than a reference
@@ -46,7 +46,7 @@ The library resolves `libmpv` at startup through a chain of locators. For the
 examples fat jar that chain reduces to:
 
 1. **System property** `-Dmpv.libmpv.path=/absolute/path/to/libmpv` (highest priority)
-2. **OS default lookup** — `libmpv.so` / `mpv.dll` / `libmpv.dylib` on the
+2. **OS default lookup** - `libmpv.so` / `mpv.dll` / `libmpv.dylib` on the
    usual search paths (`LD_LIBRARY_PATH` / `PATH` / standard directories)
 
 The full library chain also has a *bundled classpath* step
@@ -67,7 +67,7 @@ The examples module builds a self-contained fat jar containing jlibmpv, its
 dependencies (JNA, JOGL + per-platform natives, slf4j) and the examples
 themselves. "Self-contained" here means *everything the examples need to start
 except `libmpv`*: the GL rendering stack (JOGL/gluegen natives) is bundled, but
-`libmpv` is **not** — it must still be resolvable on the machine (system
+`libmpv` is **not** - it must still be resolvable on the machine (system
 property or OS default, see above). This keeps the jar small and the native
 `libmpv` (and its own license) entirely up to you:
 
@@ -90,7 +90,7 @@ java -jar examples/target/jlibmpv-examples.jar --interactive /path/to/video.mp4
 # combined: interactive player with software rendering
 java -jar examples/target/jlibmpv-examples.jar --interactive --sw /path/to/video.mp4
 
-# 4) self-test the GL render pipeline (generates its own band ramp — no fixture needed)
+# 4) self-test the GL render pipeline (generates its own band ramp - no fixture needed)
 #    (renders one frame, captures it in-process, prints a verdict, exits by itself)
 java -jar examples/target/jlibmpv-examples.jar --clamp
 java -jar examples/target/jlibmpv-examples.jar --clamp --evidence /tmp/clamped.png
@@ -178,8 +178,8 @@ Notes:
   and simply switches the render API.
 - A missing media file argument prints a usage line and exits with code 2.
 - `exec:java` resolves the sibling modules from your local Maven repository
-  (`~/.m2`), not from the sources — hence the `mvn install` step.
-- **Media paths with spaces do not work with `exec:java`** — `-Dexec.args`
+  (`~/.m2`), not from the sources - hence the `mvn install` step.
+- **Media paths with spaces do not work with `exec:java`** - `-Dexec.args`
   is split on whitespace, so a path like `/videos/Split Desires/split.mkv`
   is interpreted as *two* arguments. Use the plain `java` variant below
   (the shell keeps the quoted path intact), or play a file whose path has
@@ -240,7 +240,7 @@ java -Dmpv.libmpv.path=/path/to/libmpv.so \
 ```
 
 **Always put the media path in quotes** if it contains spaces or shell
-special characters like `(` — otherwise the shell aborts with
+special characters like `(` - otherwise the shell aborts with
 `Syntaxfehler beim unerwarteten Wort »(«` (or its English equivalent) before
 Java even starts. Example for a real-world path:
 

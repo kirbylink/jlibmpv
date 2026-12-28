@@ -24,12 +24,12 @@ xvfb-run -a -s "-screen 0 1920x1080x24" mvn verify
 ```
 
 Pass a screen size large enough for the dialog under test; the Xvfb default (640x480) is
-too small and makes clicks fail with “component out of the boundaries of the screen”.
+too small and makes clicks fail with "component out of the boundaries of the screen".
 
 ## Run the examples
 
 The `examples` module ships runnable quick-starts. They require a loadable `libmpv`
-at runtime — point the JVM at it with `-Dmpv.libmpv.path=/path/to/libmpv` (or rely on the
+at runtime - point the JVM at it with `-Dmpv.libmpv.path=/path/to/libmpv` (or rely on the
 default platform locations).
 
 ## Native library (libmpv)
@@ -51,7 +51,7 @@ the way to make a self-contained distribution that needs no system package and
 no network access.
 
 Place the shared library in `src/main/resources` under the per-platform path
-`natives/<os>/<arch>/` — Maven copies everything under `src/main/resources` to
+`natives/<os>/<arch>/` - Maven copies everything under `src/main/resources` to
 the classpath root, so the resource ends up exactly where the locator looks:
 
 ```
@@ -70,7 +70,7 @@ libraries cannot be `dlopen`ed straight from a jar) and hands that path to JNA.
 Only the entry matching the running OS/arch is used; the rest are inert.
 
 On macOS you may instead drop a **universal** dylib (one file carrying both
-`arm64` and `x86_64`) at `natives/macos/libmpv.dylib` — no architecture
+`arm64` and `x86_64`) at `natives/macos/libmpv.dylib` - no architecture
 subdirectory. The `.dylib` is the only native format among the supported targets
 that can hold several architectures in one file, so this avoids duplicating the
 same file per architecture; the locator only reaches that location when no
